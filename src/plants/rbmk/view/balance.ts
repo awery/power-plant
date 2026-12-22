@@ -4,6 +4,7 @@
 
 import { h, setText, toggleClass } from '../../../ui/dom';
 import { PERIOD_STEADY } from '../period';
+import { marginAgeText } from '../spec';
 import type { RbmkPlant } from '../plant';
 
 interface Row {
@@ -33,6 +34,8 @@ export class BalancePane {
   private readonly period = h('span', { class: 'balance-figure' });
   private readonly margin = h('span', { class: 'balance-figure' });
   private readonly coefficient = h('span', { class: 'balance-figure' });
+  private readonly first = h('span', { class: 'balance-figure' });
+  private readonly xenon = h('span', { class: 'balance-figure' });
   private readonly marginNote = h('p', { class: 'note' });
 
   constructor(private readonly sim: RbmkPlant) {
@@ -58,8 +61,16 @@ export class BalancePane {
       this.period,
       h('span', { class: 'balance-label', text: 'Margin (ORM)', title: 'Operating reactivity margin: the absorber in the core, counted in fully inserted rods.' }),
       this.margin,
+      h('span', { class: 'balance-label', text: 'Xenon in the core', title: 'How much xenon-135 there is, against what a core running steadily at full power holds, and which way it is going. It rises for some three hours after a reduction of power and falls after an increase, then turns.' }),
+      this.xenon,
       h('span', { class: 'balance-label', text: 'Steam in the core', title: 'Share of the coolant volume that is steam, weighted as the neutrons see it.' }),
       this.coefficient,
+      h('span', {
+        class: 'balance-label',
+        text: 'AZ-5, first 1.25 m',
+        title: 'What the first three seconds of an emergency insertion would do to the reactivity with the rods where they are now. Above zero, the protection begins by adding reactivity: graphite displacers pushing water out of the bottom of the core before the absorbers have reached it.',
+      }),
+      this.first,
     );
     this.el = h(
       'div',
@@ -85,11 +96,17 @@ export class BalancePane {
     toggleClass(this.netBar, 'hot', net > 0.5);
     const period = o.period ?? Infinity;
     setText(this.period, Math.abs(period) < PERIOD_STEADY ? `${period > 0 ? 'rising' : 'falling'}, ${Math.abs(period).toFixed(Math.abs(period) < 10 ? 1 : 0)} s` : 'steady');
-    const margin = o.margin ?? 0;
-    setText(this.margin, `${margin.toFixed(1)} rods`);
+    const margin = o.marginShown ?? o.margin ?? 0;
+    const age = o.marginAge ?? 0;
+    setText(this.margin, age >= 30 ? `${margin.toFixed(1)} rods, ${marginAgeText(age)}` : `${margin.toFixed(1)} rods`);
     toggleClass(this.margin, 'warn', margin < 26 && margin >= 15);
     toggleClass(this.margin, 'bad', margin < 15);
+    const trend = (o.xenonTrend ?? 0) * 100;
+    setText(this.xenon, `${((o.xenon ?? 0) * 100).toFixed(0)} %, ${Math.abs(trend) < 0.3 ? 'steady' : `${trend > 0 ? 'rising' : 'falling'} ${Math.abs(trend).toFixed(Math.abs(trend) < 10 ? 1 : 0)} %/h`}`);
     setText(this.coefficient, `${((o.voidSeen ?? 0) * 100).toFixed(0)} %`);
+    const first = o.scramFirst ?? 0;
+    setText(this.first, signed(first, 2));
+    toggleClass(this.first, 'bad', first > 0);
     const note =
       margin >= 26
         ? 'Margin within the 1986 rules (26 rods or more).'

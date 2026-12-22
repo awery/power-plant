@@ -214,6 +214,7 @@ export class RbmkCore {
   /** How far beyond the core's edge the flux would reach zero, m: the side reflector, as the core sees it. */
   private readonly sideSaving: number;
   private xenonCoefficient = 0;
+  private xenonEquilibrium = 1;
   private slowClock = 0;
   /**
    * Time-lapse. The slow things (xenon and iodine, decay heat, graphite temperature) run this
@@ -314,6 +315,7 @@ export class RbmkCore {
     const meanFission = NODE_POWER / n.fissionEnergy / CELL;
     const equilibrium = this.xenon.equilibriumXenon(meanFission, n.xenonBurnout);
     this.xenonCoefficient = (n.xenonWorth * sa) / equilibrium;
+    this.xenonEquilibrium = equilibrium;
 
     this.setBurnup();
     // Manual rods in an order that keeps the rods already in evenly spread, however many they
@@ -542,6 +544,149 @@ export class RbmkCore {
     this.meanVoid = weightSum > 0 ? voidSum / weightSum : 0;
   }
 
+  private previewAbsorber: Float64Array | null = null;
+  private previewWater: Float64Array | null = null;
+  private previewWork: Float64Array | null = null;
+  /** The core collapsed onto its height, layer by layer: losses, coupling to the layer above, production, and the change being tried. */
+  private readonly previewLayers = { loss: new Float64Array(NZ), up: new Float64Array(NZ), production: new Float64Array(NZ), change: new Float64Array(NZ) };
+
+  /**
+   * What an emergency insertion would do over its first `travel` metres, from where the rods
+   * stand now and with nothing else changing: the reactivity it adds (positive) or takes out.
+   *
+   * Rods going in change the top and the bottom of the core in opposite ways, and a core seven
+   * metres tall lets its flux slide towards whichever end has gained: weighing the change with
+   * the flux as it stands (as the balance above does) can miss even the sign. So the flux is left
+   * free to move along the height. The core is collapsed onto its layers, each keeping the shape
+   * the flux has across it now; that makes a small problem, one unknown a layer, whose
+   * multiplication is found exactly before and after the change.
+   *
+   * How far the flux dips in a rod's own cell goes with what stands there; that is read off the
+   * rod channels as they are (the more a cell absorbs, the deeper the dip) and applied to what
+   * would stand there.
+   */
+  scramPreview(travel: number): number {
+    const n = NEUTRONICS;
+    const rods = this.rods;
+    const kin = this.kinetics;
+    const { shape, sigA, nuSigF } = kin;
+    const lat = this.layout.lattice;
+    const diffusion = kin.solver.diffusion;
+    const cells = rods.count * NZ;
+    const absorber = (this.previewAbsorber ??= new Float64Array(cells));
+    const water = (this.previewWater ??= new Float64Array(cells));
+    const work = (this.previewWork ??= new Float64Array(shape.length));
+    const { loss, up, production, change } = this.previewLayers;
+
+    // the core by layers: <e_k, (L + absorption) e_k'> and <e_k, production e_k>, with e_k the present flux in layer k alone
+    diffusion.apply(null, shape, work);
+    loss.fill(0);
+    up.fill(0);
+    production.fill(0);
+    change.fill(0);
+    const { czm, czp } = diffusion;
+    const scale = kin.productionScale;
+    for (let c = 0; c < lat.columns; c++) {
+      const base = c * NZ;
+      for (let k = 0; k < NZ; k++) {
+        const i = base + k;
+        const here = shape[i]!;
+        const below = k > 0 ? czm[i]! * shape[i - 1]! : 0;
+        const above = k < NZ - 1 ? czp[i]! * shape[i + 1]! : 0;
+        const volume = lat.volume(k);
+        loss[k]! += here * (work[i]! + below + above) + volume * here * here * sigA[i]!;
+        up[k]! += here * above;
+        production[k]! += volume * here * here * scale * nuSigF[i]!;
+      }
+    }
+    let total = 0;
+    for (let k = 0; k < NZ; k++) total += production[k]!;
+    if (!(total > 0)) return 0;
+
+    const roundOf = (c: number, k: number): number => {
+      let round = 0;
+      let count = 0;
+      for (let s = 0; s < 4; s++) {
+        const nb = lat.neighbour[c * 4 + s]!;
+        if (nb < 0) continue;
+        round += shape[nb * NZ + k]!;
+        count++;
+      }
+      return count ? round / count : 0;
+    };
+    // the dip: flux round a cell over flux in it, less one, taken as proportional to the cell's absorption
+    let sxx = 0;
+    let sxy = 0;
+    for (let r = 0; r < rods.count; r++) {
+      const c = rods.column[r]!;
+      for (let k = 0; k < NZ; k++) {
+        const here = shape[c * NZ + k]!;
+        const round = roundOf(c, k);
+        if (!(here > 0) || !(round > 0)) continue;
+        const x = sigA[c * NZ + k]!;
+        const weight = round * round;
+        sxx += weight * x * x;
+        sxy += weight * x * (round / here - 1);
+      }
+    }
+    const steepness = sxx > 0 ? Math.max(0, sxy / sxx) : 0;
+    const taken = (absorption: number): number => absorption / (1 + steepness * absorption);
+    const waterColumn = n.emptyChannelAbsorption + (n.waterColumnAbsorption - n.emptyChannelAbsorption) * this.controlWater;
+    for (let r = 0; r < rods.count; r++) {
+      if (!rods.scrams(r) || rods.stuck[r]) continue;
+      const c = rods.column[r]!;
+      rods.contentAt(r, rods.position[r]! + travel, absorber, water);
+      for (let k = 0; k < NZ; k++) {
+        const round = roundOf(c, k);
+        const a = absorber[r * NZ + k]!;
+        const w = water[r * NZ + k]!;
+        const then = (1 - a - w) * n.displacerAbsorption + w * waterColumn + (a > 0 ? a * n.absorberAbsorption * (1 + n.voidOnAbsorbers * this.voidBeside(c, k)) : 0);
+        change[k]! += lat.volume(k) * (taken(then) - taken(sigA[c * NZ + k]!)) * round * round;
+      }
+    }
+    const before = this.layeredMultiplication(false);
+    const after = this.layeredMultiplication(true);
+    return before > 0 && after > 0 ? 1 / before - 1 / after : 0;
+  }
+
+  private readonly layerFlux = new Float64Array(NZ);
+  private readonly layerRhs = new Float64Array(NZ);
+  private readonly layerDiagonal = new Float64Array(NZ);
+
+  /** Multiplication of the core collapsed onto its layers, with or without the change being tried: the largest k of T a = P a / k, T tridiagonal. */
+  private layeredMultiplication(changed: boolean): number {
+    const { loss, up, production, change } = this.previewLayers;
+    const a = this.layerFlux;
+    const b = this.layerRhs;
+    const d = this.layerDiagonal;
+    a.fill(1);
+    let k = 0;
+    for (let pass = 0; pass < 4000; pass++) {
+      let was = 0;
+      for (let z = 0; z < NZ; z++) {
+        b[z] = production[z]! * a[z]!;
+        was += b[z]!;
+      }
+      // T x = b by elimination (T is symmetric, positive definite: -up either side of the diagonal)
+      d[0] = loss[0]! + (changed ? change[0]! : 0);
+      for (let z = 1; z < NZ; z++) {
+        const m = -up[z - 1]! / d[z - 1]!;
+        d[z] = loss[z]! + (changed ? change[z]! : 0) + m * up[z - 1]!;
+        b[z]! -= m * b[z - 1]!;
+      }
+      a[NZ - 1] = b[NZ - 1]! / d[NZ - 1]!;
+      for (let z = NZ - 2; z >= 0; z--) a[z] = (b[z]! + up[z]! * a[z + 1]!) / d[z]!;
+      let now = 0;
+      for (let z = 0; z < NZ; z++) now += production[z]! * a[z]!;
+      if (!(was > 0) || !(now > 0)) return 0;
+      const next = now / was;
+      for (let z = 0; z < NZ; z++) a[z]! /= now;
+      if (Math.abs(next - k) < 1e-12 * next) return next;
+      k = next;
+    }
+    return k;
+  }
+
   // -------------------------------------------------------------------------------------------
   // Power
 
@@ -622,6 +767,47 @@ export class RbmkCore {
       }
     }
     if (dt > 0 && !settled) this.graphiteLag = lag / (this.fuelCount * NZ);
+  }
+
+  /**
+   * Power of the fuel channels round a column (its neighbours, and theirs), against the mean
+   * channel: what the power map shows about a rod's surroundings.
+   */
+  powerRound(column: number): number {
+    let sum = 0;
+    let count = 0;
+    for (let s = 0; s < 4; s++) {
+      const f = this.beside[column * 4 + s]!;
+      if (f < 0) continue;
+      sum += 2 * this.channelPower[f]!;
+      count += 2;
+      for (let t = 0; t < 4; t++) {
+        const g = this.fuelBeside[f * 4 + t]!;
+        if (g < 0) continue;
+        sum += this.channelPower[g]!;
+        count++;
+      }
+    }
+    const mean = this.thermalPower / this.fuelCount;
+    return count && mean > 0 ? sum / count / mean : 1;
+  }
+
+  /**
+   * How much xenon-135 there is in the core, against what a core at full power settles at (1).
+   * Unlike its worth in reactivity, which shifts with the shape of the flux, this only moves as
+   * xenon is made and lost: the figure to read its trend from.
+   */
+  get xenonInventory(): number {
+    const xe = this.xenon.xenon;
+    let sum = 0;
+    for (let m = 0; m < xe.length; m++) sum += xe[m]!;
+    return sum / (xe.length * this.xenonEquilibrium);
+  }
+
+  /** Which way that amount is going, and how fast: its rate of change per hour, from the balance of what makes xenon and what removes it at this moment. */
+  get xenonTrend(): number {
+    this.xenonRates();
+    return (this.xenon.trend(this.fissionRate, this.burnout) * 3600) / (this.xenon.nodes * this.xenonEquilibrium);
   }
 
   /** Fission rate density and xenon burn-out rate of every fuel node, for the xenon equations. */
@@ -1203,6 +1389,42 @@ export class RbmkCore {
     this.rods.compose();
     this.updateCrossSections();
     return this.kinetics.solveCriticality({ tolerance: 1e-7, shapeTolerance: 1e-5 }).k;
+  }
+
+  /**
+   * Fit the rods with or without the water column under their displacers, in the core as it
+   * stands. The rods then put other things in the same places, which is worth some reactivity
+   * one way or the other; a core designed for the other rods would have been loaded to suit.
+   * So the core is kept exactly as critical as it was: the difference is taken up in the
+   * production, as the last parts in 100,000 of any state are. Power and precursors stay as
+   * they are; the shape of the flux is found again.
+   */
+  refitRods(noWaterColumn: boolean): void {
+    const rods = this.rods;
+    if (rods.design.noWaterColumn === noWaterColumn) return;
+    const kin = this.kinetics;
+    const options = { tolerance: 1e-7, shapeTolerance: 1e-5 };
+    this.readChannels();
+    this.updateCrossSections();
+    const before = kin.solveCriticality(options).k;
+    rods.design.noWaterColumn = noWaterColumn;
+    rods.composeWithdrawn();
+    rods.compose();
+    this.updateCrossSections();
+    const after = kin.solveCriticality(options).k;
+    kin.productionScale *= before / after;
+    kin.evaluate();
+    this.computePower();
+    this.updateBalance();
+  }
+
+  /** The loss coefficient at the inlet of fuel channel f (its flow regulating valve), and a way to change it. */
+  inletLoss(f: number): number {
+    return this.banks[this.bankOf[f]!]!.inletLoss[this.layout.bankIndex[f]!]!;
+  }
+
+  setInletLoss(f: number, value: number): void {
+    this.banks[this.bankOf[f]!]!.inletLoss[this.layout.bankIndex[f]!] = value;
   }
 
   // -------------------------------------------------------------------------------------------

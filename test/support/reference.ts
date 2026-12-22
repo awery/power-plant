@@ -17,6 +17,12 @@ export function fullPowerData(): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
+/** A saved plant state by its id (the name of its file under public/rbmk). */
+export function stateData(id: string): ArrayBuffer {
+  const bytes = readFileSync(new URL(`../../public/rbmk/${id}.bin`, import.meta.url));
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
 export function referenceCore(): { core: RbmkCore; data: ArrayBuffer; k: number; drift: number; sameParams: boolean } {
   const core = new RbmkCore();
   const data = referenceData();

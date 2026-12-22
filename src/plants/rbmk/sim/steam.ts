@@ -51,6 +51,12 @@ const LINE = CIRCUIT.steamFlow / 2 / Math.sqrt(drumSteam.rhog * (CIRCUIT.drumPre
 const VALVE_RATE = 0.25;
 const STOP_CLOSE = 4;
 const STOP_OPEN = 0.1;
+/**
+ * A turbine thrown off the grid at load speeds up by a tenth in a second. Its governor does not
+ * wait for the speed controller: this far above the speed it is set to hold, it shuts the
+ * valves as fast as they go, and hands back to the controller when the speed has come down.
+ */
+const REJECTION = 0.015;
 
 export class TurbineUnit {
   readonly machine = new TurbineGenerator(TURBINE_SPEC);
@@ -74,6 +80,8 @@ export class TurbineUnit {
   /** Opening of this turbine's two bypass valves, 0 to 1, and what they pass, kg/s. */
   bypass = 0;
   bypassFlow = 0;
+  /** Fault: a bypass valve that will not close further than this. */
+  bypassJammed = 0;
   /** Why the stop valves were last tripped shut; empty while latched. */
   tripCause = 'not yet latched';
   /** Seconds the generator has been driven by the grid instead of driving it. */
@@ -129,6 +137,11 @@ export class TurbineUnit {
     m.stopValve = Math.min(1, m.stopValve + STOP_OPEN * dt);
     let wanted: number;
     if (!m.synchronised) {
+      if (m.speed > (1 + REJECTION) * this.speedSet) {
+        m.valve = Math.max(0, m.valve - STOP_CLOSE * dt);
+        this.speedControl.track(m.valve);
+        return;
+      }
       // off the grid the governor holds speed, whatever else is asked
       wanted = this.speedControl.step(dt, (this.speedSet - m.speed) / TURBINE.speed);
     } else if (this.pressureMode) wanted = Math.min(pressureDemand, Math.max(this.demand, 0));
@@ -210,6 +223,8 @@ export class SteamSystem {
   lowPressureTrip: number = STEAM.lowPressureTrip;
   /** Cooling water temperature, C. */
   coolingWater: number = TURBINE.coolingWater;
+  /** How many times faster than this system's own clock the plant's is running (time-lapse). */
+  warp = 1;
 
   // --- results
   /** Pressure in the steam headers, Pa. */
@@ -219,6 +234,8 @@ export class SteamSystem {
   readonly reliefFlow = new Float64Array(2);
   /** Safety valves open, by half. */
   readonly reliefOpen = [new Uint8Array(4), new Uint8Array(4)];
+  /** Fault: safety valves that have lifted and will not reseat. */
+  readonly reliefJammed = [new Uint8Array(4), new Uint8Array(4)];
   /** Steam taken for heating the feedwater, kg/s, and its enthalpy. */
   heatingFlow = 0;
   heatingEnthalpy: number = inletSteam.hg;
@@ -270,7 +287,8 @@ export class SteamSystem {
     // bypass to the condensers: opens above its set pressure, if the condenser can take it
     for (const unit of this.units) {
       const usable = unit.condenser.pressure < TURBINE.vacuumTrip && unit.cooling > 0.1;
-      const wanted = !usable ? 0 : this.bypassAuto ? Math.min(1, Math.max(0, (pDrum - STEAM.bypassOpens) / STEAM.bypassSpan)) : this.bypassManual;
+      const asked = !usable ? 0 : this.bypassAuto ? Math.min(1, Math.max(0, (pDrum - STEAM.bypassOpens) / STEAM.bypassSpan)) : this.bypassManual;
+      const wanted = Math.max(asked, unit.bypassJammed);
       const step = 0.5 * dt;
       unit.bypass += Math.min(step, Math.max(-step, wanted - unit.bypass));
     }
@@ -303,10 +321,11 @@ export class SteamSystem {
       let flow = 0;
       STEAM.reliefOpens[i]!.forEach((opens, v) => {
         const open = this.reliefOpen[i]!;
-        if (p[i]! > opens) {
+        if (p[i]! > opens || this.reliefJammed[i]![v]) {
           if (!open[v]) say(`Safety valve lifted, ${i ? 'right' : 'left'} half, at ${(p[i]! / 1e6).toFixed(2)} MPa`);
           open[v] = 1;
         } else if (p[i]! < opens - STEAM.reliefBlowdown) open[v] = 0;
+        if (this.reliefJammed[i]![v]) open[v] = 1;
         if (open[v]) flow += (STEAM.reliefFlow * p[i]!) / opens;
       });
       this.reliefFlow[i] = flow;
@@ -320,7 +339,9 @@ export class SteamSystem {
     let energy = 0;
     this.units.forEach((unit, i) => {
       const m = unit.machine;
-      m.step(dt, ph, unit.condenser.pressure, gridSpeed > 0 ? gridSpeed : m.speed, islandLoad[i]!);
+      // a rotor left to itself, steam shut off and breaker open, coasts down by the plant's clock: nothing is holding it for time-lapse to wait on
+      const coasting = !unit.latched && !m.synchronised && m.stopValve <= 0;
+      m.step(coasting ? dt * this.warp : dt, ph, unit.condenser.pressure, gridSpeed > 0 ? gridSpeed : m.speed, islandLoad[i]!);
       unit.bypassFlow = (unit.bypass * perBypass * ph) / STEAM.bypassOpens;
       const steam = m.steamFlow + unit.bypassFlow;
       const h = steam > 1e-9 ? (m.steamFlow * m.exhaustEnthalpy + unit.bypassFlow * header.hg) / steam : header.hg;

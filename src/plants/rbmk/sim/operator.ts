@@ -6,8 +6,8 @@
 // where a local regulator has run deep in, a manual rod goes in to do its work for it; where one
 // has run out, a manual rod comes out. In the plant this was the reactor operator's constant
 // occupation, with the power map in front of him. This does it for him, the way he would: a few
-// rods at a time at the drives' own speed, one in a zone, chosen so that the rods that are in the
-// core stay spread evenly over it.
+// rods at a time at the drives' own speed, one in a zone, a rod going in where the power round it
+// is highest and one coming out where it is lowest.
 //
 // With the automatic regulator (which sees only the total) the shape of the power is entirely
 // the operator's: here the hand goes by the zones' readings themselves.
@@ -62,6 +62,12 @@ const OUT_OF_LINE = 0.2;
  */
 const GENTLE = 0.25;
 const URGENT = 3;
+/**
+ * Nor does it go on moving a rod while what the zone's regulator is answering is already this
+ * far off in the direction the move pushes it: the regulator has not caught up, and is given
+ * the time to.
+ */
+const HOLD = 0.03;
 
 export class RodAssist {
   enabled = true;
@@ -85,6 +91,8 @@ export class RodAssist {
   private readonly target = new Float64Array(12);
   /** True for a move made only to bring a rod to the common depth. */
   private readonly levelling = new Uint8Array(12);
+  /** True while a move is being held back for the zone's regulator to catch up. */
+  private readonly held = new Uint8Array(12);
   /** Manual rods of each zone, in the order they go in. */
   private readonly zoneRods: number[][] = [];
   private readonly middle = 0.5 * (REGULATION.lower + REGULATION.upper);
@@ -201,7 +209,9 @@ export class RodAssist {
       stop = ZONE_STOP;
     }
 
-    // --- stop what has done its work
+    // --- stop what has done its work, and wait where a zone's regulator is behind (it answers what its zone reads against the others, and the total)
+    let meanError = 0;
+    for (let z = 0; z < 12; z++) meanError += this.regulators.zoneError[z]! / 12;
     let busy = 0;
     for (let z = 0; z < 12; z++) {
       const a = this.action[z]!;
@@ -210,12 +220,15 @@ export class RodAssist {
       const arrived = a > 0 ? rods.position[r]! >= this.target[z]! - 1e-6 : rods.position[r]! <= this.target[z]! + 1e-6;
       // a levelling move goes on to its mark unless the zone comes to need the opposite; any other stops when the need is met
       const done = this.levelling[z] ? need[z]! * a < -start : need[z]! * a < stop;
-      if (arrived || done || rods.drive[r] === 0) {
+      if (arrived || done || (rods.drive[r] === 0 && !this.held[z])) {
         rods.drive[r] = 0;
         this.action[z] = 0;
         this.rod[z] = -1;
+        this.held[z] = 0;
       } else {
-        rods.drive[r] = a * (this.levelling[z] ? GENTLE : this.pace(need[z]!, start));
+        // (a levelling move is slow enough as it is)
+        this.held[z] = !this.levelling[z] && mode === 'LAR' && (this.regulators.zoneError[z]! - meanError + this.regulators.error) * a < -HOLD ? 1 : 0;
+        rods.drive[r] = this.held[z] ? 0 : a * (this.levelling[z] ? GENTLE : this.pace(need[z]!, start));
         busy++;
       }
     }
@@ -278,6 +291,7 @@ export class RodAssist {
     this.rod[zone] = r;
     this.target[zone] = mark;
     this.levelling[zone] = levelling ? 1 : 0;
+    this.held[zone] = 0;
   }
 
   /** A rod of the zone that stands deeper than the common depth (direction -1) or part-way short of it (+1), or -1. */
@@ -293,21 +307,34 @@ export class RodAssist {
   }
 
   /**
-   * The next manual rod of a zone to move for reactivity: going in, the first in order that is
-   * short of the common depth, then the first short of full depth; coming out, the last that is
-   * deeper than the common depth, then the last that is in at all.
+   * The next manual rod of a zone to move for reactivity, chosen the way the operator chose with
+   * the power map in front of him. Going in: of the rods short of the common depth (failing
+   * those, of the rods short of full depth), the one with the most power round it. Coming out:
+   * of the rods deeper than the common depth (failing those, of the rods in at all), the one
+   * with the least. So every move made for the regulators' sake also flattens the power a little.
    */
   private pick(zone: number, direction: number): number {
     const rods = this.core.rods;
     const list = this.zoneRods[zone]!;
+    const choose = (wanted: (r: number) => boolean): number => {
+      let best = -1;
+      let bestPower = 0;
+      for (const r of list) {
+        if (rods.stuck[r] || !wanted(r)) continue;
+        const power = direction * this.core.powerRound(rods.column[r]!);
+        if (best < 0 || power > bestPower) {
+          best = r;
+          bestPower = power;
+        }
+      }
+      return best;
+    };
     if (direction > 0) {
-      for (const r of list) if (!rods.stuck[r] && rods.position[r]! < this.depth - 1e-3) return r;
-      for (const r of list) if (!rods.stuck[r] && rods.position[r]! < rods.travel(r) - 1e-6) return r;
-      return -1;
+      const short = choose((r) => rods.position[r]! < this.depth - 1e-3);
+      return short >= 0 ? short : choose((r) => rods.position[r]! < rods.travel(r) - 1e-6);
     }
-    for (let j = list.length - 1; j >= 0; j--) if (!rods.stuck[list[j]!] && rods.position[list[j]!]! > this.depth + 1e-3) return list[j]!;
-    for (let j = list.length - 1; j >= 0; j--) if (!rods.stuck[list[j]!] && rods.position[list[j]!]! > 1e-6) return list[j]!;
-    return -1;
+    const deep = choose((r) => rods.position[r]! > this.depth + 1e-3);
+    return deep >= 0 ? deep : choose((r) => rods.position[r]! > 1e-6);
   }
 
   private release(): void {
@@ -317,6 +344,7 @@ export class RodAssist {
       if (this.action[z]) this.core.rods.drive[this.rod[z]!] = 0;
       this.action[z] = 0;
       this.rod[z] = -1;
+      this.held[z] = 0;
     }
     this.moving = 0;
   }

@@ -17,7 +17,7 @@
 
 import { clamp } from '../../../core/mathx';
 import { AR, AZ, LAR, RR, USP, type CoreLayout } from '../layout';
-import { CORE, RODS } from '../params';
+import { CORE, MODIFICATIONS, RODS } from '../params';
 
 /** What a post-accident modification changes about the rods. */
 export interface RodDesign {
@@ -25,8 +25,8 @@ export interface RodDesign {
   noWaterColumn: boolean;
   /** Shortened rods (USP) also go in on an emergency signal. */
   shortRodsScram: boolean;
-  /** Seconds for the emergency rods to drive fully in on a scram; 0 for the ordinary drive speed. */
-  fastScramTime: number;
+  /** Faster protection: every rod in within 12 s instead of 18, and the 24 emergency rods within 2.5 s. */
+  fastScram: boolean;
 }
 
 export class Rods {
@@ -48,11 +48,13 @@ export class Rods {
   readonly waterWithdrawn: Float64Array;
   private readonly scratch: Float64Array;
 
+  /** Whether any rod moved in the last step. */
+  moving = false;
   /** Emergency insertion in progress (AZ-5): every rod that takes part drives in, whatever its command. */
   scram = false;
   /** Drives without power, or channels too distorted for rods to move: everything stays where it is. */
   frozen = false;
-  design: RodDesign = { noWaterColumn: false, shortRodsScram: false, fastScramTime: 0 };
+  design: RodDesign = { noWaterColumn: false, shortRodsScram: false, fastScram: false };
 
   private readonly layers: number;
   private readonly dz: number;
@@ -96,6 +98,7 @@ export class Rods {
 
   /** Move every rod by what its drive and the scram ask over dt seconds. Returns true if any rod moved. */
   step(dt: number): boolean {
+    this.moving = false;
     if (this.frozen) return false;
     let moved = false;
     for (let r = 0; r < this.count; r++) {
@@ -106,7 +109,7 @@ export class Rods {
       if (this.scram && this.scrams(r)) {
         direction = 1;
         speed = RODS.speed;
-        if (this.design.fastScramTime > 0 && this.kind[r] === AZ) speed = RODS.travel / this.design.fastScramTime;
+        if (this.design.fastScram) speed = travel / (this.kind[r] === AZ ? MODIFICATIONS.fastScramTime : MODIFICATIONS.scramTime);
       }
       if (direction === 0) continue;
       const p = this.position[r]!;
@@ -117,6 +120,7 @@ export class Rods {
       } else if (!this.scram) this.drive[r] = 0; // at a limit switch
     }
     if (moved) this.compose();
+    this.moving = moved;
     return moved;
   }
 
@@ -166,6 +170,14 @@ export class Rods {
       absorber[o + k] = a;
       water[o + k] = Math.max(0, 1 - a - d);
     }
+  }
+
+  /**
+   * What rod r would put in its channel if it stood s metres in: written into `absorber` and
+   * `water` at the rod's own place (r times the number of layers), as compose() fills them.
+   */
+  contentAt(r: number, s: number, absorber: Float64Array, water: Float64Array): void {
+    this.fill(r, clamp(s, 0, this.travel(r)), absorber, water);
   }
 
   /** Work out what fills each node of each rod channel from the rod positions. */

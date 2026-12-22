@@ -40,7 +40,8 @@ export const TRIPS: TripSpec[] = [
       return relative(sim) > set + (set < PROTECTION.lowRange ? PROTECTION.overpowerLow : PROTECTION.overpower);
     },
   },
-  { id: 'period', label: 'Period shorter than 10 s', delay: 0.15, condition: (sim) => sim.core.kinetics.rate > 1 / PROTECTION.period && relative(sim) > 1e-5 },
+  // on the period as its meter gives it: the meter's own lag is the delay
+  { id: 'period', label: 'Period shorter than 10 s', delay: 0, condition: (sim) => sim.measuredRate > 1 / PROTECTION.period && relative(sim) > 1e-5 },
   {
     id: 'levelLow',
     label: 'Drum level low (-600 mm)',
@@ -142,6 +143,17 @@ export class Protection {
         this.fire(sim, `AZ-${this.setback} not carried out`, say);
       }
     }
+  }
+
+  /**
+   * Take note of the plant as it stands (pumps running, turbines latched, generators on the
+   * grid), so that what is lost from the very next moment on is seen as a loss. For a plant that
+   * has just been set up or loaded.
+   */
+  look(sim: RbmkSim): void {
+    for (let loop = 0; loop < 2; loop++) this.wasRunning[loop] = pumpsRunning(sim, loop);
+    this.wasLatched = sim.steam.units.filter((u) => u.latched).length;
+    this.wasOnGrid = sim.steam.units.filter((u) => u.machine.synchronised).length;
   }
 
   /** The button. */

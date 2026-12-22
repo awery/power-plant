@@ -108,4 +108,17 @@ export const INPUT_DEFAULTS: Record<string, number> = {
   // --- surroundings
   /** cooling water temperature, C */
   coolingWater: TURBINE.coolingWater,
+
+  // --- the plant as built, or as changed after 1986 (these stay as set when a state is loaded)
+  /** rods without the water column under the displacer */
+  modRods: 0,
+  /** every rod in within 12 s, and 24 fast ones within 2.5 s */
+  modFast: 0,
+  /** the shortened rods go in on an emergency signal too */
+  modShort: 0,
+  /** the margin shown as it is (1), or as the unit's computer gave it in 1986: on request, minutes late (0) */
+  liveMargin: 1,
 };
+
+/** Inputs that describe the plant and not its state: loading a state leaves them as they are. */
+export const STANDING_INPUTS = ['modRods', 'modFast', 'modShort', 'liveMargin'];

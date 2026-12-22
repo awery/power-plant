@@ -34,7 +34,7 @@ function plant(sim: RbmkSim): string {
   return (
     `${clock(sim.time).padStart(8)}  ${f(o.neutronPower! * 100, 1).padStart(5)} %  drums ${f(o.drumPressure1! / 1e6, 2)}/${f(o.drumPressure2! / 1e6, 2)} MPa  level ${f(o.level1! * 1000, 0)}/${f(o.level2! * 1000, 0)} mm  ` +
     `flow ${f(o.coreFlow! * 3.6, 0)} t/h  inlet ${f(o.inletT1, 1)} C  steam ${f(o.steamFlow! * 3.6, 0)} feed ${f(o.feedFlow! * 3.6, 0)} t/h  ` +
-    `TG ${f(o.tg7Output! / 1e6, 0)}+${f(o.tg8Output! / 1e6, 0)} MW  to condensers ${f((o.tg7Bypass! + o.tg8Bypass!) * 3.6, 0)} t/h  to air ${f(o.steamLost! * 3.6, 0)} t/h`
+    `TG ${f(o.tg7Output! / 1e6, 0)}+${f(o.tg8Output! / 1e6, 0)} MW  to condensers ${f((o.tg7Bypass! + o.tg8Bypass!) * 3.6, 0)} t/h  safety valves ${f(o.steamLost! * 3.6, 0)} t/h`
   );
 }
 

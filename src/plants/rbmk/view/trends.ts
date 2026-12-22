@@ -24,7 +24,7 @@ export function trendCharts(sim: RbmkPlant): TrendChartSpec[] {
       ],
     },
     { id: 'reactivity', title: 'Reactivity', minSpan: 0.1, pens: [{ id: 'reactivity', label: 'net', color: '#ef5350', read: read('reactivity'), format: fixed(3, ' β') }] },
-    { id: 'margin', title: 'Margin', minSpan: 4, pens: [{ id: 'margin', label: 'ORM', color: '#f2c84b', read: read('margin'), format: fixed(1, ' rods') }] },
+    { id: 'margin', title: 'Margin', minSpan: 4, pens: [{ id: 'margin', label: 'ORM', color: '#f2c84b', read: read('marginShown'), format: fixed(1, ' rods') }] },
     {
       id: 'poisons',
       title: 'Slow reactivity',

@@ -331,13 +331,24 @@ describe('RBMK emergency protection (AZ-5)', () => {
     const asBuilt = lowState(false);
     expect(asBuilt.bottomShare).toBeGreaterThan(0.6);
     expect(asBuilt.margin).toBeLessThan(15);
+    // what the console's "AZ-5 at first" figure makes of it, from the flux as it stands, before anything moves
+    const foreseen = core.scramPreview(1.25) / beta;
     // the regulations of 1986 forbade running below 15 rods; here is why
     const first = scramWorth(core, asBuilt.state, 1.25) / beta;
     expect(first).toBeGreaterThan(0.3);
     expect(scramWorth(core, asBuilt.state, RODS.travel) / beta).toBeLessThan(-8);
+    // the figure is a first-order one: right in sign and in size, not to the decimal
+    console.log(`AZ-5, first 1.25 m, as built: foreseen ${foreseen.toFixed(2)} beta, found ${first.toFixed(2)} beta`);
+    expect(foreseen).toBeGreaterThan(0.4 * first);
+    expect(foreseen).toBeLessThan(2.5 * first);
 
     const redesigned = lowState(true);
-    expect(scramWorth(core, redesigned.state, 1.25) / beta).toBeLessThan(-0.3);
+    const foreseenRedesigned = core.scramPreview(1.25) / beta;
+    const firstRedesigned = scramWorth(core, redesigned.state, 1.25) / beta;
+    console.log(`AZ-5, first 1.25 m, redesigned rods: foreseen ${foreseenRedesigned.toFixed(2)} beta, found ${firstRedesigned.toFixed(2)} beta`);
+    expect(firstRedesigned).toBeLessThan(-0.3);
+    expect(foreseenRedesigned).toBeLessThan(0.4 * firstRedesigned);
+    expect(foreseenRedesigned).toBeGreaterThan(2.5 * firstRedesigned);
     core.rods.design.noWaterColumn = false;
     core.rods.composeWithdrawn();
     reload();

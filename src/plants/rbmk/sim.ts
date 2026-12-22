@@ -14,9 +14,10 @@
 
 import { pack, unpack } from '../../core/pack';
 import type { MessageLevel, PlantSim, SimEvent } from '../../core/types';
-import { FEED_PUMP_IDS, INPUT_DEFAULTS, REGULATOR_MODES } from './inputs';
-import type { CoreLayout } from './layout';
-import { CIRCUIT, CORE, ELECTRICAL, NEUTRONICS, PUMPS, REGULATION, plantDigest } from './params';
+import { FAULTS, FAULT_AT } from './faults';
+import { FEED_PUMP_IDS, INPUT_DEFAULTS, REGULATOR_MODES, STANDING_INPUTS } from './inputs';
+import { AZ, RR, type CoreLayout } from './layout';
+import { CIRCUIT, CORE, ELECTRICAL, MARGIN_PRINTOUT, NEUTRONICS, PUMPS, REGULATION, RODS, plantDigest } from './params';
 import { PERIOD_LAG, PERIOD_STEADY } from './period';
 import { CorePicture } from './picture';
 import type { RbmkPlant } from './plant';
@@ -43,6 +44,8 @@ const GRAPHITE_SETTLED = 2;
  * the cost of a step, and when nothing quick is happening it does not need finding twenty times
  * a second.
  */
+/** The "AZ-5 at first" figure is worked out again this often, s of the plant's clock. */
+const PREVIEW_EVERY = 0.2;
 const SHAPE_QUICK = 0.02;
 const SHAPE_QUIET = 0.1;
 const SHAPE_LAPSE = 0.25;
@@ -87,9 +90,23 @@ export class RbmkSim implements PlantSim, RbmkPlant {
   private changes = 0;
   private pictured = -1;
   /** Rate of change of the power as its meter follows it, 1/s. */
-  private measuredRate = 0;
+  measuredRate = 0;
   /** What the last load found. */
   report: LoadReport = { k: 1, drift: 0, current: true };
+
+  /** Faults as they stood at the last step, and the rods and the channel two of them have picked. */
+  private readonly faultWas: Record<string, boolean> = {};
+  private stuckRods: number[] | null = null;
+  blockedChannel = -1;
+  /**
+   * The margin as the unit's computer last gave it: the figure, the moment of the readings it
+   * was worked out from, and when a calculation under way will be ready (-1: none asked for).
+   */
+  private readonly printout = { value: 0, taken: 0, asked: 0, due: -1, coming: 0 };
+
+  /** Which way the xenon is going: its reactivity when last looked at, and the trend found, beta per hour. */
+  /** The last "AZ-5 at first" figure, and when it was worked out. */
+  private readonly preview = { time: -Infinity, value: 0 };
 
   private events: SimEvent[] = [];
   private readonly previous: Record<string, number> = {};
@@ -116,8 +133,21 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     const say = (text: string, level: MessageLevel = 'info'): void => this.say(text, level);
     if (id === 'az5') this.protection.press(this, say);
     else if (id === 'reset') {
-      if (this.protection.reset(this)) say('Protection reset', 'good');
+      // a reset leaves every rod where it stands: not before they have arrived
+      if (this.core.rods.scram && this.core.rods.moving) say('Protection cannot be reset: the rods are still going in', 'warn');
+      else if (this.protection.reset(this)) say('Protection reset', 'good');
       else say('Protection cannot be reset: a signal is still present', 'warn');
+    } else if (id === 'printMargin') {
+      const p = this.printout;
+      if (p.due >= 0) say('The margin is already being calculated', 'info');
+      else {
+        // the figure will be that of the readings taken now, whatever happens meanwhile
+        this.core.updateBalance();
+        p.coming = this.core.margin;
+        p.asked = this.time;
+        p.due = this.time + MARGIN_PRINTOUT;
+        say(`Margin calculation started: about ${Math.round(MARGIN_PRINTOUT / 60)} minutes`, 'info');
+      }
     }
   }
 
@@ -140,6 +170,14 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     if (!buffer) throw new Error(`RBMK: no saved state called ${id}`);
     this.initialCondition = id;
     this.load(buffer);
+  }
+
+  /** Start the plant's clock again from zero, with the margin's figure fresh: for a state that others will start from. */
+  restartClock(): void {
+    this.time = 0;
+    this.core.updateBalance();
+    Object.assign(this.printout, { value: this.core.margin, taken: 0, asked: 0, due: -1, coming: 0 });
+    this.preview.time = -Infinity;
   }
 
   /** Add or replace a saved state. */
@@ -267,6 +305,7 @@ export class RbmkSim implements PlantSim, RbmkPlant {
 
   private advance(h: number): void {
     const say = (text: string, level: MessageLevel = 'warn'): void => this.say(text, level);
+    this.applyFaults();
     this.applyInputs();
     const { core, loops, steam, feed, electrical } = this;
 
@@ -276,13 +315,23 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     this.regulators.step(h);
     this.assist.step(h, this.warp > 30);
     core.warp = this.warp;
-    core.kinetics.minShapeInterval = Math.abs(core.kinetics.rate) > 0.02 || core.rods.scram ? SHAPE_QUICK : this.warp > 4 ? SHAPE_LAPSE : SHAPE_QUIET;
-    core.step(h);
+    steam.warp = this.warp;
+    // quick while the power is on the move or the protection is driving the rods in; once they are in, the shape has all the time it wants
+    const quick = Math.abs(core.kinetics.rate) > 0.02 || (core.rods.scram && core.rods.moving);
+    core.kinetics.minShapeInterval = quick ? SHAPE_QUICK : this.warp > 4 ? SHAPE_LAPSE : SHAPE_QUIET;
+    if (this.blockedChannel >= 0) {
+      // the blockage is put in for the step and taken out again, so that a state saved meanwhile is that of a sound core
+      const sound = core.inletLoss(this.blockedChannel);
+      core.setInletLoss(this.blockedChannel, sound * FAULT_AT.blockage);
+      core.step(h);
+      core.setInletLoss(this.blockedChannel, sound);
+    } else core.step(h);
 
     // condensers are cooled, and their condensate returned, while a section of that turbine's has supply
     steam.units.forEach((unit, g) => {
       unit.cooling = electrical.supply[2 * g]!.voltage > 0.5 || electrical.supply[2 * g + 1]!.voltage > 0.5 ? 1 : 0.02;
     });
+    if (this.faults.vacuumLoss) steam.units[FAULT_AT.condenser]!.cooling = Math.min(steam.units[FAULT_AT.condenser]!.cooling, 0.03);
     steam.step(h, loops, electrical.gridSpeed, electrical.islandLoad, feed.heatingValve, HEATING_CAPACITY, (text) => say(text, 'alert'));
     const returned = steam.units[0].cooling > 0.5 || steam.units[1].cooling > 0.5 ? steam.condensateFlow : 0;
     feed.step(h, loops, (i) => (this.inputs[`fp${i + 1}`]! > 0 ? electrical.supply[ELECTRICAL.feedPumpBus[i]!]! : NONE), steam.heatingFlow, steam.heatingEnthalpy, returned, steam.condensateEnthalpy);
@@ -299,6 +348,86 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     this.measuredRate += (core.kinetics.rate - this.measuredRate) * Math.min(1, h / PERIOD_LAG);
     this.time += h * this.warp;
     this.changes++;
+
+    const p = this.printout;
+    if (p.due >= 0 && this.time >= p.due) {
+      p.value = p.coming;
+      p.taken = p.asked;
+      p.due = -1;
+      this.say(`Margin as calculated: ${p.value.toFixed(1)} rods, from readings ${Math.round((this.time - p.taken) / 60)} minutes old`, p.value < 15 ? 'alert' : p.value < 26 ? 'warn' : 'info');
+    }
+  }
+
+  /**
+   * Carry the faults that are switched on to the equipment. What a fault holds it holds for as
+   * long as it is on; cleared, the equipment answers again and is left as the fault left it.
+   */
+  private applyFaults(): void {
+    const f = this.faults;
+    const { inputs, loops, steam, feed, regulators, core } = this;
+    const began: Record<string, boolean> = {};
+    for (const spec of FAULTS) {
+      const on = !!f[spec.id];
+      began[spec.id] = on && !this.faultWas[spec.id];
+      this.faultWas[spec.id] = on;
+    }
+
+    // circulation pumps: one whose motor protection has opened its breaker, one whose shaft has seized
+    const tripped = `mcp${FAULT_AT.pumpTripped}`;
+    if (f.mcpTrip) {
+      if (began.mcpTrip && inputs[tripped]! > 0) this.say(`MCP ${FAULT_AT.pumpTripped} tripped: motor protection`, 'alert');
+      inputs[tripped] = 0;
+    }
+    const seized = `mcp${FAULT_AT.pumpSeized}`;
+    if (f.mcpSeize) {
+      if (began.mcpSeize && inputs[seized]! > 0) this.say(`MCP ${FAULT_AT.pumpSeized} tripped: motor overload`, 'alert');
+      inputs[seized] = 0;
+      loops[Math.floor(FAULT_AT.pumpSeized / 10) - 1]!.pumps[(FAULT_AT.pumpSeized % 10) - 1]!.speed = 0;
+    }
+
+    // feedwater
+    const feedPump = `fp${FAULT_AT.feedPump}`;
+    if (f.feedPumpTrip) {
+      if (began.feedPumpTrip && inputs[feedPump]! > 0) this.say(`Feed pump ${FAULT_AT.feedPump} tripped: motor protection`, 'alert');
+      inputs[feedPump] = 0;
+    }
+    feed.stuck[FAULT_AT.feedValve] = !!f.feedValveStuck;
+
+    // steam side
+    const unit = steam.units[FAULT_AT.turbine]!;
+    if (f.turbineTrip && unit.latched) {
+      unit.trip('its own protection');
+      this.say(`Turbine ${unit.name} tripped: its own protection`, 'alert');
+    }
+    steam.units[FAULT_AT.bypass]!.bypassJammed = f.bypassStuck ? FAULT_AT.bypassOpening : 0;
+    steam.reliefJammed[FAULT_AT.reliefHalf]![0] = f.reliefStuck ? 1 : 0;
+
+    // rods and regulators
+    if (began.rodsStuck || (f.rodsStuck && !this.stuckRods)) this.stuckRods = this.rodsNear(FAULT_AT.stuckAt[0], FAULT_AT.stuckAt[1], FAULT_AT.stuckCount);
+    if (this.stuckRods) {
+      for (const r of this.stuckRods) core.rods.stuck[r] = f.rodsStuck ? 1 : 0;
+      if (!f.rodsStuck) this.stuckRods = null;
+    }
+    regulators.runaway = !!f.regulatorRunaway;
+    regulators.zoneReading[FAULT_AT.zone] = f.detectorsFailed ? FAULT_AT.zoneReads : 1;
+
+    // one fuel channel: the one that is carrying most when the fault comes
+    if (!f.channelBlocked) this.blockedChannel = -1;
+    else if (this.blockedChannel < 0) this.blockedChannel = core.peakChannel;
+  }
+
+  /** The `count` manual and emergency rods standing nearest a point of the core (metres from its axis). */
+  private rodsNear(x: number, y: number, count: number): number[] {
+    const { rods, layout } = this.core;
+    const lat = layout.lattice;
+    const list: { r: number; d: number }[] = [];
+    for (let r = 0; r < rods.count; r++) {
+      if (rods.kind[r] !== RR && rods.kind[r] !== AZ) continue;
+      const c = rods.column[r]!;
+      list.push({ r, d: Math.hypot(lat.x(c) - x, lat.y(c) - y) });
+    }
+    list.sort((a, b) => a.d - b.d);
+    return list.slice(0, count).map((e) => e.r);
   }
 
   /** Whether an input has changed since the last step, with its new value. */
@@ -323,6 +452,7 @@ export class RbmkSim implements PlantSim, RbmkPlant {
       }
     }
     this.regulators.demand = inputs.demand!;
+    this.applyDesign();
     this.assist.enabled = inputs.assist! > 0;
     if (this.changed('rodDrive')) this.core.rods.driveSelected(Math.sign(inputs.rodDrive!));
 
@@ -373,13 +503,26 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     steam.lowPressureTrip = inputs.lowPressureTrip!;
     steam.coolingWater = inputs.coolingWater!;
 
-    electrical.gridAvailable = inputs.grid! > 0;
+    electrical.gridAvailable = inputs.grid! > 0 && !this.faults.gridLoss;
     ELECTRICAL.buses.forEach((name, b) => {
       if (this.changed(`src${name}`)) electrical.source[b] = inputs[`src${name}`]! > 0 ? 1 : 0;
     });
     if (!electrical.gridAvailable) for (const unit of steam.units) unit.openBreaker();
 
     Object.assign(this.previous, inputs);
+  }
+
+  /** The rods as built in 1986 or as changed afterwards, from the switches. */
+  private applyDesign(): void {
+    const { inputs, core } = this;
+    const design = core.rods.design;
+    const redesigned = inputs.modRods! > 0;
+    if (redesigned !== design.noWaterColumn) {
+      core.refitRods(redesigned);
+      this.say(redesigned ? 'Rods refitted: no water column is left under the displacers' : 'Rods as built in 1986: 1.25 m of water under each withdrawn displacer', 'info');
+    }
+    design.fastScram = inputs.modFast! > 0;
+    design.shortRodsScram = inputs.modShort! > 0;
   }
 
   /** Show on the operator's switches what the plant has done by itself. */
@@ -413,9 +556,26 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     // as a period meter gives it: from the rate the power has kept up over the last seconds, and off scale when that is next to nothing
     o.period = Math.abs(this.measuredRate) < 1 / PERIOD_STEADY ? PERIOD_STEADY : 1 / this.measuredRate;
     o.margin = core.margin;
+    // what the operator is shown of it: the thing itself, or the computer's last figure
+    const live = this.inputs.liveMargin! > 0;
+    o.marginShown = live ? core.margin : this.printout.value;
+    o.marginAge = live ? 0 : this.time - this.printout.taken;
+    o.marginPending = this.printout.due >= 0 ? 1 : 0;
+    // what the first 1.25 m of an emergency insertion would do now: the travel that brings a withdrawn rod's displacer to the bottom of the core
+    // (worked out a few times a second: it is a small calculation, but not one to repeat on every frame)
+    const preview = this.preview;
+    if (Math.abs(this.time - preview.time) >= PREVIEW_EVERY) {
+      preview.value = core.scramPreview((CORE.height - RODS.displacer) / 2) / beta;
+      preview.time = this.time;
+    }
+    o.scramFirst = preview.value;
     o.manualRods = core.manualRodsIn;
     o.rhoRods = core.balance.rods / beta;
     o.rhoXenon = core.balance.xenon / beta;
+    // how much of it there is, against a core settled at full power, and which way that is going, per hour
+    // (its worth above also shifts with the flux's shape; the amount only as xenon is made and lost)
+    o.xenon = core.xenonInventory;
+    o.xenonTrend = core.xenonTrend;
     o.rhoSteam = core.balance.steam / beta;
     o.rhoFuel = core.balance.fuel / beta;
     o.rhoGraphite = core.balance.graphite / beta;
@@ -454,7 +614,8 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     });
     o.steamHeader = steam.headerPressure;
     o.bypassFlow = steam.units[0].bypassFlow + steam.units[1].bypassFlow;
-    o.steamLost = steam.steamLost;
+    o.steamLost = steam.reliefFlow[0]! + steam.reliefFlow[1]!;
+    o.steamLostTotal = steam.steamLost;
     steam.units.forEach((unit) => {
       const tg = `tg${unit.name}`;
       const m = unit.machine;
@@ -506,6 +667,7 @@ export class RbmkSim implements PlantSim, RbmkPlant {
       feed: this.feed.save(),
       electrical: this.electrical.save(),
       protection: this.protection.save(),
+      printout: this.printout,
       // the instruments as they read: some of what they show (flows, loads) is only worked out as a step is taken
       outputs: this.outputs,
     };
@@ -518,6 +680,15 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     this.events = [];
     this.warp = 1;
     for (const id of Object.keys(this.faults)) this.faults[id] = false;
+    this.applyFaults();
+    // the plant keeps the rods it has been given: the state is taken up with them
+    const standing = STANDING_INPUTS.map((id) => this.inputs[id]!);
+    const design = this.core.rods.design;
+    if (design.noWaterColumn !== this.inputs.modRods! > 0) {
+      design.noWaterColumn = this.inputs.modRods! > 0;
+      this.core.rods.composeWithdrawn();
+    }
+    let printed: Partial<RbmkSim['printout']> | null = null;
     if (kind === 'rbmk-core') {
       const r = this.core.restore(meta, sections);
       this.report = { k: r.k, drift: r.drift, current: r.sameParams };
@@ -543,12 +714,21 @@ export class RbmkSim implements PlantSim, RbmkPlant {
       this.assist.depth = plant.rodDepth ?? this.assist.depth;
       this.assist.usualDepth = plant.usualDepth ?? this.assist.usualDepth;
       readings = plant.outputs ?? null;
+      printed = plant.printout ?? null;
     } else throw new Error(`RBMK: not a saved state: ${kind}`);
+    STANDING_INPUTS.forEach((id, i) => (this.inputs[id] = standing[i]!));
+    this.protection.look(this);
     Object.assign(this.previous, this.inputs);
     this.measuredRate = 0;
     this.changes++;
+    // a state that says nothing of the margin's calculation has it fresh
+    Object.assign(this.printout, { value: this.core.margin, taken: this.time, asked: this.time, due: -1, coming: 0 }, printed ?? {});
+    this.preview.time = -Infinity;
     this.publish();
-    if (readings) for (const key of Object.keys(readings)) if (key in this.outputs && key !== 'time') this.outputs[key] = readings[key]!;
+    if (readings) {
+      const own = new Set(['time', 'margin', 'marginShown', 'marginAge', 'marginPending', 'scramFirst', 'rhoRods', 'xenon', 'xenonTrend']);
+      for (const key of Object.keys(readings)) if (key in this.outputs && !own.has(key)) this.outputs[key] = readings[key]!;
+    }
   }
 
   /** Set the plant up round a core that is at full power: both loops on three pumps, both turbines on the grid holding pressure, feedwater matching steam. */

@@ -1,4 +1,4 @@
-import type { Checklist, MessageLevel, PlantSim, ScriptApi } from './types';
+import type { Checklist, MessageLevel, PlantSim, ScriptApi, SimEvent } from './types';
 
 /**
  * Automatic runs of a procedure. Kept free of anything to do with the screen,
@@ -126,6 +126,8 @@ export async function runSteps(runner: ScriptRunner, list: Checklist, onStep: (i
     }
     await runner.wait(0.4);
   }
+  // a run that asked for a faster clock gives it back when it is through
+  runner.pace(1);
   return -1;
 }
 
@@ -136,8 +138,8 @@ export interface HeadlessOptions {
   maxDt?: number;
   /** give up after this many simulated seconds (default: two days) */
   limit?: number;
-  /** called after every step */
-  each?: (sim: PlantSim) => void;
+  /** called after every step, with what the plant reported during it */
+  each?: (sim: PlantSim, events: SimEvent[]) => void;
 }
 
 /**
@@ -158,8 +160,8 @@ export async function runChecklistHeadless(sim: PlantSim, list: Checklist, optio
   while (!finished && sim.time < end) {
     const pace = Math.max(1, runner.paceWanted);
     sim.step(Math.min(maxDt, dt * pace), undefined, pace);
-    sim.drainEvents();
-    options.each?.(sim);
+    const events = sim.drainEvents();
+    options.each?.(sim, events);
     runner.tick();
     for (let k = 0; k < 6; k++) await Promise.resolve();
   }

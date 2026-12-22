@@ -226,7 +226,7 @@ export class MimicPane {
     this.set('grid', formatValue(val('net'), 'megawatt', u));
     const bypass = val('bypassFlow');
     this.set('bypass', bypass > 1 ? `bypass ${flow('bypassFlow')}` : '');
-    this.set('relief', val('steamLost') > 1 ? `to atmosphere ${flow('steamLost')}` : '');
+    this.set('relief', val('steamLost') > 1 ? `to the pool ${flow('steamLost')}` : '');
 
     // electrical
     for (const name of ELECTRICAL.buses) {

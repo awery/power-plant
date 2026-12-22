@@ -60,6 +60,14 @@ export class XenonField {
     }
   }
 
+  /** Rate at which the xenon of all nodes together is changing just now, atoms/m3 per second, summed over the nodes. */
+  trend(fission: ArrayLike<number>, burnout: ArrayLike<number>): number {
+    const d = this.data;
+    let sum = 0;
+    for (let i = 0; i < this.nodes; i++) sum += d.lambdaIodine * this.iodine[i]! + d.yieldXenon * fission[i]! - (d.lambdaXenon + burnout[i]!) * this.xenon[i]!;
+    return sum;
+  }
+
   /** Advance by dt seconds with the given rates held constant. */
   step(dt: number, fission: ArrayLike<number>, burnout: ArrayLike<number>): void {
     const d = this.data;

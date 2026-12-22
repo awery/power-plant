@@ -65,6 +65,9 @@ export class Feedwater {
   /** Valve demand when on manual, 0 to 1, for the valve in use. */
   readonly manual = new Float64Array(2);
 
+  /** Fault: the valves of a half no longer answer; they stay where they are. */
+  readonly stuck = [false, false];
+
   // --- state and results
   /** Openings of the main and start-up valves. */
   readonly mainValve = new Float64Array(2);
@@ -137,7 +140,7 @@ export class Feedwater {
         this.demand[i] = wanted;
         this.level[i]!.track(0);
       }
-      const rate = 0.1 * dt;
+      const rate = this.stuck[i] ? 0 : 0.1 * dt;
       if (this.onStartup[i]) {
         this.startupValve[i]! += Math.min(rate, Math.max(-rate, wanted - this.startupValve[i]!));
       } else {

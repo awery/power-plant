@@ -38,6 +38,11 @@ export class Regulators {
   /** Fastest the setpoint moves towards the demand, fraction of full power per second (the protection's run-backs go faster). */
   rate: number = REGULATION.setpointRate;
 
+  /** Fault: the regulator in charge has lost its signal and believes the power to be too low: it withdraws its rods. */
+  runaway = false;
+  /** What each zone's detectors read of the truth (1 when they are sound). */
+  readonly zoneReading = new Float64Array(12).fill(1);
+
   private readonly signals = new Float64Array(12);
   private readonly local: number[];
   private readonly sets: number[][];
@@ -79,7 +84,7 @@ export class Regulators {
     const rate = core.kinetics.rate; // (dn/dt)/n, 1/s
     this.error = relative / this.setpoint - 1;
     core.zoneSignals(this.signals);
-    for (let z = 0; z < 12; z++) this.zoneError[z] = this.signals[z]! / (core.zoneTargets[z]! * this.setpoint) - 1;
+    for (let z = 0; z < 12; z++) this.zoneError[z] = (this.zoneReading[z]! * this.signals[z]!) / (core.zoneTargets[z]! * this.setpoint) - 1;
     if (this.mode === 'manual' || rods.scram) return;
 
     let limited = false;
@@ -98,6 +103,12 @@ export class Regulators {
       }
       rods.drive[r] = drive;
     };
+    if (this.runaway) {
+      // nothing stops it but the end of the rods' travel, or the protection
+      for (const r of this.activeRods()) rods.drive[r] = rods.position[r]! > 0 ? -1 : 0;
+      this.atLimit = false;
+      return;
+    }
     if (this.mode === 'LAR') {
       // Each zone answers for its own departure from the others, and all of them together for
       // the total, which the chambers round the core measure better than detectors standing

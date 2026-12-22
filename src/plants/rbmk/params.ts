@@ -440,6 +440,34 @@ export const PROTECTION = {
   pumpsLost: 2,
 };
 
+/**
+ * What was changed on the RBMKs after the accident, as far as this model can switch it on. Not
+ * part of the plant of April 1986, so not part of the digests below.
+ *
+ * INSAG-7, appendix on the measures taken (pp. 27-28) and Annex II section II-3 (p. 125): rods
+ * "of an improved design which would not leave water columns towards the bottom"; "reducing the
+ * time required to insert the rods fully into the core from 18 to 12 s"; "24 fast acting EPS
+ * rods in less than 2.5 s"; shortened rods driven in on an emergency signal (Annex I pp. 46,
+ * 49: only partly carried out by 1991); a numerical indication of the margin on the operator's
+ * panel, recalculated every 5 minutes. The additional fixed absorbers (80 to 90) and the 2.4 %
+ * fuel, which between them brought the steam effect down to under one beta, would make another
+ * core of this one and are not among the switches.
+ */
+export const MODIFICATIONS = {
+  /** Full insertion of an ordinary rod on an emergency signal, s. */
+  scramTime: 12,
+  /** Full insertion of the 24 fast-acting rods, s. */
+  fastScramTime: 2.5,
+};
+
+/**
+ * The margin (ORM) as the staff of 1986 could get it: a calculation by the unit's computer, on
+ * request, from rod positions and flux readings it took some minutes to go through. INSAG-7
+ * p. 6: the system "required about 10-15 min to cycle through all measurements and to calculate
+ * the ORM" (Annex I p. 49: every 15 min; Annex II p. 115: about every 5).
+ */
+export const MARGIN_PRINTOUT = 600;
+
 /** A short digest of every figure in this file: a saved state carries the one it was made with. */
 export function paramsDigest(): string {
   const text = JSON.stringify({ CORE, RODS, FUEL_CHANNEL, CIRCUIT, LAYERS, NEUTRONICS, OPERATION, REGULATION });

@@ -1,5 +1,8 @@
 import type { PlantDefinition } from '../../core/types';
+import { CHECKLISTS } from './checklists';
+import { FAULTS } from './faults';
 import { ANNUNCIATORS, CONTROL_GROUPS, CONTROLS, GAUGE_GROUPS, GAUGES, PANELS, SPEC_LINES } from './spec';
+import { INITIAL_CONDITIONS } from './states';
 
 /** The RBMK-1000 as the bench sees it. */
 export const rbmk1000: PlantDefinition = {
@@ -16,8 +19,8 @@ export const rbmk1000: PlantDefinition = {
   gaugeGroups: GAUGE_GROUPS,
   gauges: GAUGES,
   annunciators: ANNUNCIATORS,
-  faults: [],
-  checklists: [],
-  initialConditions: [{ id: 'full-power', label: 'Full power', description: '3,200 MW with xenon and graphite in balance, both turbines on the grid, the local regulators holding the power.' }],
+  faults: FAULTS,
+  checklists: CHECKLISTS,
+  initialConditions: INITIAL_CONDITIONS.map(({ id, label, description }) => ({ id, label, description })),
   create: async (ctx) => (await import('./create')).createRbmk(ctx),
 };
