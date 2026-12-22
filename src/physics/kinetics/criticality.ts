@@ -134,4 +134,66 @@ export class Criticality {
     }
     return { k, passes, iterations, converged };
   }
+
+  /**
+   * The next shape up. Besides the fundamental, a core has other shapes that could persist if
+   * production were divided by a smaller k: one half of the core up and the other down (the
+   * first azimuthal shape), top up and bottom down (the first axial one), and so on. How far
+   * below the fundamental their k lies says how firmly the core holds its shape: in a small
+   * reactor several per cent, and nothing short of a large disturbance tilts the power; in a
+   * large one a fraction of a per cent, and every local effect leaves its mark.
+   *
+   * Finds the largest k among shapes orthogonal (weighted by production) to those in `below`:
+   * the fundamental first, then any harmonics already found. `shape` is the starting guess, which
+   * chooses the family when two are close, and receives the result.
+   */
+  harmonic(sigA: Float64Array, nuSigF: Float64Array, below: Float64Array[], k0: number, shape: Float64Array, options: CriticalityOptions = {}): CriticalityResult {
+    const tolerance = options.tolerance ?? 1e-6;
+    const maxPasses = options.maxPasses ?? 60;
+    const lat = this.diffusion.lattice;
+    const { nz, n } = lat;
+    const { a, b } = this;
+    const shift = k0 + 0.004;
+    for (let i = 0; i < n; i++) a[i] = lat.volume(i % nz) * (sigA[i]! - nuSigF[i]! / shift);
+    if (!this.solver.prepare(a)) return { k: 0, passes: 0, iterations: 0, converged: false };
+    const project = (): void => {
+      for (const f of below) {
+        let dot = 0;
+        let norm = 0;
+        for (let i = 0; i < n; i++) {
+          const w = lat.volume(i % nz) * nuSigF[i]! * f[i]!;
+          dot += w * shape[i]!;
+          norm += w * f[i]!;
+        }
+        const c = dot / norm;
+        for (let i = 0; i < n; i++) shape[i]! -= c * f[i]!;
+      }
+      let peak = 0;
+      for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(shape[i]!));
+      if (peak > 0) for (let i = 0; i < n; i++) shape[i]! /= peak;
+    };
+    project();
+    let k = this.quotient(sigA, nuSigF, shape);
+    let iterations = 0;
+    let passes = 0;
+    let converged = false;
+    while (passes < maxPasses) {
+      passes++;
+      for (let i = 0; i < n; i++) b[i] = lat.volume(i % nz) * nuSigF[i]! * shape[i]!;
+      const gain = 1 / (1 / k - 1 / shift);
+      for (let i = 0; i < n; i++) shape[i]! *= gain;
+      const result = this.solver.solve(b, shape, 1e-6, 400);
+      iterations += result.iterations;
+      if (!result.ok) break;
+      project();
+      const kNew = this.quotient(sigA, nuSigF, shape);
+      const dk = Math.abs(kNew - k);
+      k = kNew;
+      if (dk < tolerance) {
+        converged = true;
+        break;
+      }
+    }
+    return { k, passes, iterations, converged };
+  }
 }

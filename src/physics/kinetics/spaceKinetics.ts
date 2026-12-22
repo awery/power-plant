@@ -43,7 +43,8 @@ export class SpaceKinetics {
   readonly solver: DiffusionSolver;
   readonly criticality: Criticality;
   readonly delayed: DelayedData;
-  readonly speed: number;
+  /** Neutron speed of the one-group model, m/s; may be reset to tune the generation time. */
+  speed: number;
 
   /** Absorption and production cross-sections of every node, 1/m. The plant model rewrites them as conditions change. */
   readonly sigA: Float64Array;

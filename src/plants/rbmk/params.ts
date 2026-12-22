@@ -1,0 +1,281 @@
+// RBMK-1000, second generation, as Chernobyl unit 4 stood in April 1986: the numbers.
+//
+// Two kinds of numbers live here and they are kept apart.
+//
+//   DESIGN figures are the plant's own: dimensions, counts, ratings, settings. Each carries its
+//   source.
+//
+//   MODEL figures are the constants of this simulator's simplified physics (one neutron energy
+//   group, homogenised lattice cells). They are not properties anyone measured; they are chosen so
+//   that the model reproduces the plant's published behaviour, and each says what it was fitted to.
+//   `npm run sim:report` prints what the model then gives, next to the published values.
+//
+// Sources, abbreviated in the comments:
+//   I7      IAEA Safety Series 75-INSAG-7, "The Chernobyl Accident: Updating of INSAG-1" (1992),
+//           with Annex I (Shteinberg commission) and Annex II (Abagyan working group)
+//   U86     USSR State Committee on the Utilization of Atomic Energy, "The accident at the
+//           Chernobyl nuclear power plant and its consequences" (August 1986): P1 = Part I,
+//           A2 = Annex 2, "Design of the reactor plant"
+//   DE80    Dollezhal, Emelyanov, "Kanalnyi yadernyi energeticheskii reaktor" (Atomizdat, 1980):
+//           the first-generation RBMK-1000; used only where nothing later gives the figure
+//   DOE     US DOE, DOE/NE-0076, analyses of the Chernobyl-4 accident sequence (1986)
+//   AECL    AECL-9604 (Chan et al., 1988) and AECL-9424 (Gulshani et al., 1987)
+
+/** PROVISIONAL figures await checking against the sources; a test fails while any remain. */
+export const PROVISIONAL: string[] = [];
+const provisional = <T>(what: string, value: T): T => {
+  PROVISIONAL.push(what);
+  return value;
+};
+void provisional;
+
+// ---------------------------------------------------------------------------------------------
+// DESIGN
+
+export const CORE = {
+  /** The graphite stack is 56 columns across on its widest rows: the disc of 1,884 positions. */
+  gridSize: 56,
+  /** Lattice pitch, m. U86 A2 2.1: "a square lattice with a 250 mm pitch". */
+  pitch: 0.25,
+  /** U86 A2 2.1: fuel channels "in 1661 cells"; "channels of the control and protection system number 211". */
+  fuelChannels: 1661,
+  rods: 211,
+  /** Axial power-density detector channels. U86 P1 p. 6; I7 Annex II p. 104. */
+  detectorChannels: 12,
+  /** Height of the fuel, m; the core's equivalent diameter is 11.8 m. U86 A2 2.1. */
+  height: 7.0,
+  /** Thermal and gross electrical rating, W. U86 P1 1.3. */
+  thermalPower: 3200e6,
+  electricalPower: 1000e6,
+  /** Graphite reflector, m: beside the core (mean of four blocks; U86 A2 2.1.6), and above and below it (U86 A2 2.1). */
+  sideReflector: 0.88,
+  endReflector: 0.5,
+  /** Number added to grid indices to give plant-style coordinates. */
+  labelOffset: 8,
+};
+
+export const RODS = {
+  /**
+   * 211 rods. U86 A2 2.8.3 and 2.8.4: 12 local automatic regulators, one per zone; three sets
+   * of four automatic regulator rods; 24 emergency rods; 24 shortened rods from below (U86 P1
+   * p. 6). The remaining 139 are the manual rods, 24 of which double as local emergency rods.
+   */
+  count: { manual: 139, automatic: 12, local: 12, emergency: 24, short: 24 },
+  /** Drive speed, m/s. U86 P1 p. 6: "inserted into the core at a rate of 0.4 m/s". */
+  speed: 0.4,
+  /** Local regulator rods move at half speed, to limit how fast they add reactivity. U86 A2 2.8.3. */
+  localSpeed: 0.2,
+  /**
+   * Geometry of the 1986 rod, m. I7 2.2 and its figures 1 and II-13: absorber 6.2 m; graphite
+   * displacer 4.5 m, centred in the core when the rod is withdrawn, "with 1.25 m of water at
+   * either end"; absorber tip parked 0.2 m above the core. The link between absorber and
+   * displacer follows from those: 7.2 - 5.75 = 1.45 m (the figure shows 1.4 m). Sources differ:
+   * the 5.12 m absorber and 1 m water columns of the Western reports are the first-generation
+   * rod of DE80.
+   */
+  absorber: 6.2,
+  displacer: 4.5,
+  parked: 0.2,
+  link: 1.45,
+  /** Travel from fully withdrawn to the lower limit switch, m: the absorber tip goes from 0.2 m above the core to its bottom, in 18 s (I7 2.3). */
+  travel: 7.2,
+  /** Shortened rods, entering from below: absorber length, m (I7 Annex I p. 43; DE80 gives 3.05 m), and their travel, m: here, to mid-core. */
+  shortAbsorber: 3.5,
+  shortTravel: 3.5,
+};
+
+export const FUEL_CHANNEL = {
+  // MODEL: hydraulics and heat transfer of the bundle, fitted to the published flow, pressure drop and fuel temperature
+  /** Darcy friction factor of the bundle, and the loss coefficients of all spacer grids together. */
+  frictionFactor: 0.015,
+  spacerLoss: 14,
+  /** Loss coefficients of the inlet (pipe and throttle valve; trimmed per channel) and of the outlet pipe to the drum. */
+  inletLoss: 40,
+  outletLoss: 3,
+  /** Conductance from mean fuel temperature to cladding surface, per metre of channel, W/(m K). */
+  fuelConductance: 880,
+  /** Inertia of the water in a channel and its pipes, 1/m. */
+  inertance: 1.5e4,
+  /** Channel flows are trimmed to floor + (1 - floor) * relative channel power, times the mean flow. */
+  flowFloor: 0.4,
+  // DESIGN. U86 A2 2.1.1 and 2.1.2.
+  /** Pressure tube in the core: 88 mm outside, 4 mm wall. Inner diameter, m. */
+  tubeBore: 0.08,
+  /** Fuel rods per assembly cross-section and their outer diameter, m; central carrier rod diameter, m. */
+  rods: 18,
+  rodDiameter: 0.0136,
+  carrierDiameter: 0.015,
+  /** Fuel pellet diameter, m. */
+  pelletDiameter: 0.0115,
+  /** Uranium per assembly, kg. U86 P1 p. 7. */
+  uranium: 114.7,
+};
+
+export const CIRCUIT = {
+  /** Coolant through the core at full power, kg/s. U86 A2 p. 2: 37.6 thousand t/h. */
+  coreFlow: 37600 / 3.6,
+  /** Water temperature at the core inlet, C (outlet 284 C). U86 A2 p. 2. */
+  inletTemperature: 270,
+  /** Pressure in the drum separators, Pa: 70 kgf/cm2. U86 A2 p. 2. */
+  drumPressure: 6.86e6,
+  /** Pressure in the group distribution headers, Pa: 82.7 kgf/cm2. U86 A2 p. 2. */
+  headerPressure: 8.11e6,
+  /**
+   * Steam to the turbines at full power, kg/s. U86 gives 5800 t/h (four drums of 1450 t/h), DE80
+   * 5400 to 5470 t/h; 3200 MW into water arriving at 165 C makes about 5500 t/h, which is what a
+   * model that conserves energy will give.
+   */
+  steamFlow: 5500 / 3.6,
+  /** Mean steam quality at the core outlet, by mass; the highest channel has 20.1 %. U86 A2 p. 2. */
+  exitQuality: 0.145,
+  // MODEL
+  /** Height from the top of the fuel to the drum separator water level, m. */
+  riserHeight: 15,
+};
+
+// ---------------------------------------------------------------------------------------------
+// MODEL
+
+/** Axial nodes over the height of the fuel. Half a metre resolves the 1.25 m water columns under the rods. */
+export const LAYERS = 14;
+
+export const NEUTRONICS = {
+  /** Delayed neutron fraction of the core at 10.3 MWd/kg. DOE (WIMS): 0.0048; other sources 0.0045 to 0.0050. */
+  beta: 0.0048,
+  /** Prompt neutron generation time, s. DOE: lifetime 0.77 ms at 10.3 MWd/kg. */
+  generation: 0.77e-3,
+  /**
+   * Diffusion coefficient, m, and migration area, m2, of the lattice. The migration area fixes
+   * how loosely the far parts of this large core are tied to one another; with 0.05 m2 the first
+   * axial mode comes out about 25 mk below critical, the figure of AECL-9424.
+   */
+  diffusion: 0.0095,
+  migrationArea: 0.05,
+  /** Energy per fission, J, and neutrons per fission. */
+  fissionEnergy: 200e6 * 1.602176634e-19,
+  neutronsPerFission: 2.43,
+
+  /**
+   * k-infinity of a fuel cell without xenon, at reference conditions, against burn-up b in
+   * MWd/kg: k0 - k1 * b. The slope is that of 2 % fuel burnt to 20 MWd/kg (U86 P1 p. 7); the
+   * level is fitted so that the reference core is critical with an operating reactivity margin
+   * of about 30 rods (I7 Annex II p. 105: 26 to 30 at rated power).
+   */
+  kFresh: 1.25,
+  kSlope: 0.012,
+  /** Mean burn-up of the core in April 1986, MWd/kg. U86 P1 2; I7 Annex II p. 107. */
+  burnup: 10.3,
+
+  /** Share of a fuel cell's absorption that is in the coolant at reference density. Fitted to the void coefficient: +2.0e-4 per % of steam at the working point, +4 to 5 beta in all (I7 2.1 and Table II-I). */
+  waterShare: 0.028,
+  /** Reference coolant density, kg/m3. */
+  waterDensity: 740,
+  /** Relative rise of an absorber's cross-section when the fuel channels round it lose their water. Fitted to how the void effect depends on the rods in the core (I7 Annex I pp. 48-49). */
+  voidOnAbsorbers: 0.25,
+  /** Fuel temperature: relative rise of absorption per unit of sqrt(T in K). Fitted to the fuel temperature coefficient, -1.2e-5 per C (U86 P1 p. 8). */
+  doppler: 8.4e-4,
+  /** Graphite temperature: relative rise of production per kelvin: +6e-5 per C (U86 P1 p. 8). */
+  graphite: 6e-5,
+  /** Reference temperatures of the cross-sections, C. */
+  fuelReference: 600,
+  graphiteReference: 550,
+
+  /**
+   * Absorption of a control channel cell, 1/m, by what stands in it. The absorber is fitted to
+   * the worth of the rods: 7.5 % for all the manual rods, at least 10.5 % for all (U86 P1 p. 8).
+   * The water column is fitted to what losing the water from every control channel is worth:
+   * 4 to 5 beta in the RBMK-1500 (Ignalina Source Book, ch. 11); the displacer is graphite.
+   */
+  displacerAbsorption: 0.03,
+  waterColumnAbsorption: 0.12,
+  absorberAbsorption: 0.9,
+  /** An axial detector channel, and an additional absorber in a fuel position. */
+  detectorAbsorption: 0.05,
+  additionalAbsorber: 0.3,
+
+  /** A control channel with neither rod nor water in it. */
+  emptyChannelAbsorption: 0.015,
+  /** The graphite reflector, as seen by the one-group model, 1/m. */
+  reflectorAbsorption: 0.02,
+
+  /** Synthetic burn-up map: spread of channel burn-ups about the mean (0.85: from 0.15 to 1.85 of it; discharge at 20 MWd/kg, U86 P1 p. 7), */
+  burnupSpread: 0.85,
+  /** and the first guess of its shape along the height (a sine to this power, extrapolated this far beyond the ends, m). */
+  burnupPower: 0.8,
+  burnupEnds: 0.9,
+
+  /** Design of the reference core: the flux is level out to this fraction of the radius, and falls from there to the edge. */
+  plateau: 0.62,
+  /** The shape is held region by region: width of the bell-shaped weight a region is averaged with, m. */
+  designRegion: 1.0,
+  /** Design search: share of the calculated burn-up correction applied per pass, a small term in the error itself (MWd/kg per unit of relative error), and the share of the way the axial burn-up shape moves to the axial power shape per pass. */
+  designStep: 0.5,
+  designGain: 0.03,
+  designAxialStep: 0.15,
+  /** The search is done when no region is further than this from the shape. */
+  designTolerance: 0.015,
+
+  /** Graphite temperature above the coolant at mean full power, K. Fitted to the hottest graphite: "not exceeding 700 C" (U86 A2 2.1.5). */
+  graphiteRise: 175,
+  /** Share of the heat released in the graphite. U86 P1 p. 5: "about 5 %". */
+  graphiteHeat: 0.05,
+  /** How much of the heat released in a graphite column comes from its own channel; the rest comes from the four channels round it (gamma rays and fast neutrons travel that far). */
+  graphiteOwnShare: 0.5,
+
+  /**
+   * Xenon: reactivity held at full power in equilibrium (DE80: 2.98 % for 1.8 % fuel; AECL:
+   * 21 mk), and the burn-out rate at mean full-power flux, 1/s, fitted to how the equilibrium
+   * varies with power in DE80 table 2.16 (1.15, 1.74, 2.53, 2.98 % at 10, 20, 50, 100 %); the
+   * same figure gives the peak after a shutdown, 2.13 times equilibrium at about 10 h.
+   */
+  xenonWorth: 0.027,
+  xenonBurnout: 9.7e-5,
+
+
+  /**
+   * The operating reactivity margin is counted in standard rods: absorber in the core, weighted
+   * by the square of the flux round it, over this fraction of what one whole rod would weigh at
+   * average flux. Fitted so that the reference core, run as the plant was run, shows the plant's
+   * normal margin of 26 to 30 rods (I7 Annex II p. 105). Less than 1 because the flux beside an
+   * absorber is lower than in the fuel at large, and because the plant's standard rod was a
+   * convention too.
+   */
+  marginUnit: 0.5,
+};
+
+/** How the rods are held in power operation, as fractions of travel. MODEL: operating practice, in round figures. */
+export const OPERATION = {
+  /** Depth to which the manual rods that are in the core are inserted, before any goes deeper. */
+  shimDepth: 0.5,
+  /** Local regulator rods and the working group of the automatic regulator: mid-travel, with room both ways. */
+  localRegulators: 0.45,
+  automaticRegulator: 0.5,
+  /** Shortened rods, from below. */
+  shortRods: 0.4,
+};
+
+/** The automatic regulators. MODEL, in round figures, except where a source is given. */
+export const REGULATION = {
+  /** Dead band of the automatic regulator on total power, and of a local regulator on its zone, as fractions of the setpoint. */
+  band: 0.005,
+  localBand: 0.01,
+  /** Error at which a regulator drives its rods at full speed; nearer the setpoint the speed falls in proportion. */
+  fullSpeedError: 0.05,
+  /** Seconds of the power's rate of change added to the error: a regulator starts earlier when the power is already on its way. */
+  anticipation: 2,
+  /** A regulator rod is not driven beyond these fractions of its travel. */
+  lower: 0.03,
+  upper: 0.97,
+  /** Fastest the power setpoint moves, fraction of full power per second. */
+  setpointRate: 0.005,
+  /** A zone's signal comes from in-core detectors beside its rod (U86 A2 2.8.1: two per zone, 0.63 m from the rod); here, the fuel channels within this distance of it, m. */
+  detectorReach: 0.8,
+};
+
+/** A short digest of every figure in this file: a saved state carries the one it was made with. */
+export function paramsDigest(): string {
+  const text = JSON.stringify({ CORE, RODS, FUEL_CHANNEL, CIRCUIT, LAYERS, NEUTRONICS, OPERATION, REGULATION });
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
