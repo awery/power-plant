@@ -1,67 +1,56 @@
-// What the bench shows of the RBMK-1000: for now a few plain shapes at true size and in their
-// true places, standing in for the model of the unit, and the reactor's own displays over them.
+// What the bench shows of the RBMK-1000: the unit at its true size, from the graphite of the
+// core to the turbine hall, and the reactor's own displays over it.
 
 import * as THREE from 'three';
-import { box, cylinder, rodBetween, v3 } from '../../core/geom';
-import type { FlowPath } from '../../core/FlowSystem';
 import { MaterialKit } from '../../core/materials';
-import type { BenchContext, CutPreset, FlowGroupSpec, FrameInfo, PlantView } from '../../core/types';
-import { formatValue } from '../../core/units';
-import { css, FLOW, type PartText, RigKit } from '../shared/rigkit';
-import { CORE } from './params';
+import type { BenchContext, CutPreset, FlowGroupSpec, FrameInfo, PlantView, ViewChoice, ViewOption } from '../../core/types';
+import { css, FLOW, RigKit } from '../shared/rigkit';
+import { RR } from './layout';
+import { Build, TEMP } from './model/build';
+import { buildBuildings, type Buildings } from './model/buildings';
+import { buildCircuit, type Circuit } from './model/circuit';
+import { buildReactor } from './model/reactor';
+import { CIRCUIT, GROUND, REACTOR, SITE, TURBINE_HALL } from './model/site';
+import { buildSteamPlant, type SteamPlant } from './model/steam';
+import { DRUMS, PUMPS } from './params';
+import { PARTS } from './partsInfo';
 import type { RbmkPlant } from './plant';
+import { CORE_FIELDS, Core3d, type CoreField, PLUG_FLOOR_RADIUS } from './view/core3d';
+import { PlantFlows } from './view/flows';
 import { RbmkHud } from './view/hud';
-
-const TEXT: Record<string, PartText> = {
-  core: {
-    name: 'Reactor core',
-    system: 'Reactor',
-    description: 'A stack of graphite blocks 11.8 m across and 7 m high, pierced by 1,884 vertical channels: 1,661 hold fuel in pressure tubes with boiling water flowing up them, 211 hold control and protection rods.',
-  },
-  upperShield: { name: 'Upper biological shield', system: 'Reactor', description: 'A steel drum 17 m across and 3 m thick filled with serpentinite, through which every channel passes. It carries the weight of the fuel channels and closes the reactor space from above.' },
-  lowerShield: { name: 'Lower biological shield', system: 'Reactor', description: 'The plate the graphite stack stands on, 14.5 m across and 2 m thick, with the feeder pipes of every channel coming up through it.' },
-  drum: { name: 'Drum separators', system: 'Circulation', description: 'Horizontal vessels 30 m long, two to each loop, where the mixture from the channels parts into steam for the turbines and water for the pumps. Their level is the hardest thing in the plant to hold at low power.' },
-  pump: { name: 'Main circulation pumps', system: 'Circulation', description: 'Eight vertical pumps of 8,000 m3/h, four to a loop. Three of a loop run at power and the fourth stands by.' },
-  riser: { name: 'Steam-water pipes', system: 'Circulation', description: 'One pipe from the top of every fuel channel to a drum separator: 1,661 of them, shown here as one.' },
-  feeder: { name: 'Pressure headers and feeder pipes', system: 'Circulation', description: 'From the pumps to 22 group headers a loop, and from those one pipe to the bottom of every channel.' },
-  turbine: { name: 'Turbogenerator', system: 'Steam', description: 'A K-500-65/3000 turbine and its 500 MW generator: saturated steam at 6.5 MPa, 3,000 rpm. Two to a reactor.' },
-  condenser: { name: 'Condensers', system: 'Steam', description: 'Under each turbine, cooled by water from the pond. The steam turns back to water here, at a hundredth of an atmosphere.' },
-  steamLine: { name: 'Steam lines', system: 'Steam', description: 'From the drum separators to the turbines.' },
-};
-
-const HALF = CORE.height / 2;
-/** Outer radius of the graphite stack with its side reflector, m: the core's 11.8 m equivalent diameter and the reflector round it. */
-const STACK_RADIUS = 5.9 + CORE.sideReflector;
 
 export class RbmkView implements PlantView {
   readonly root = new THREE.Group();
-  readonly extent = 62;
-  readonly floorY = -15;
+  readonly extent = SITE.extent;
+  // the stage floor lies a little under the slab of ground, so that the two are never drawn in the same place
+  readonly floorY = -GROUND.depth - 0.6;
+  readonly staticShadows = true;
   readonly flowGroups: FlowGroupSpec[] = [
     { id: 'coolant', label: 'Circulation water', color: css(FLOW.coolant), defaultOn: true },
     { id: 'steam', label: 'Steam', color: css(FLOW.steam), defaultOn: true },
-    { id: 'feed', label: 'Feedwater', color: css(FLOW.feedwater), defaultOn: true },
+    { id: 'feed', label: 'Feedwater and condensate', color: css(FLOW.feedwater), defaultOn: true },
+    { id: 'cooling', label: 'Cooling water', color: css(FLOW.cooling), defaultOn: true },
+    { id: 'electricity', label: 'Electricity', color: css(FLOW.electricity), defaultOn: true },
   ];
-  readonly cutPresets: CutPreset[] = [
-    {
-      id: 'section',
-      label: 'Section through the reactor',
-      description: 'Everything in front of a vertical plane through the reactor removed.',
-      planes: [{ normal: [0, 0, 1], offset: 0 }],
-      range: [-12, 12],
-      camera: { position: [18, 14, 62], target: [12, 3, 0] },
-    },
-  ];
-  readonly cameraHome = { position: [58, 34, 66] as [number, number, number], target: [14, 2, 0] as [number, number, number] };
-  readonly thermalRange: [number, number] = [20, 650];
+  readonly cutPresets: CutPreset[];
+  readonly cameraHome = { position: [228, 128, 196] as [number, number, number], target: [30, 30, -34] as [number, number, number] };
+  readonly thermalRange: [number, number] = [20, 700];
   readonly hud: HTMLElement;
+  readonly options: ViewOption[];
+  readonly choices: ViewChoice[];
 
   private readonly kit: MaterialKit;
   private readonly rig: RigKit<RbmkPlant>;
+  private readonly build: Build;
+  private readonly core: Core3d;
+  private readonly circuit: Circuit;
+  private readonly steam: SteamPlant;
+  private readonly buildings: Buildings;
   private readonly overlay: RbmkHud;
-  private readonly coolant: FlowPath[] = [];
-  private readonly steam: FlowPath[] = [];
-  private readonly feed: FlowPath[] = [];
+  private readonly flows: PlantFlows;
+  /** how far each pump and each turbine has turned, rad */
+  private readonly pumpAngle: number[];
+  private readonly turbineAngle: number[];
 
   constructor(
     ctx: BenchContext,
@@ -70,109 +59,84 @@ export class RbmkView implements PlantView {
     private readonly stop: () => void = () => {},
   ) {
     this.kit = new MaterialKit(ctx.cutaway);
-    const rig = (this.rig = new RigKit(ctx, this.kit, sim, this.root, TEXT, () => 25));
-    const o = sim.outputs;
-    const graphiteT = (): number => 270 + 330 * Math.min(1.2, (o.power ?? 0) / CORE.thermalPower);
-    const waterT = (s: RbmkPlant): number => s.outputs.inletT1 ?? 25;
-    const steamT = (s: RbmkPlant): number => ((s.outputs.drumPressure1 ?? 0) > 2e5 ? 284 : 30);
+    const rig = (this.rig = new RigKit(ctx, this.kit, sim, this.root, PARTS, TEMP.ambient));
+    const b = (this.build = new Build(ctx, rig, sim));
 
-    // --- reactor
-    const core = rig.mesh(cylinder(STACK_RADIUS, CORE.height + 2 * CORE.endReflector, 'y', 64), rig.M('blackOxide', 'internal', graphiteT, { color: 0x3a3d42 }));
-    rig.part(core, 'core', 'core', { live: (u) => `${formatValue(o.power ?? 0, 'megawatt', u)} · ${((o.neutronPower ?? 0) * 100).toFixed(1)} %` });
-    rig.tag(v3(0, HALF + 5.2, 0), 'core');
-    const upper = rig.mesh(cylinder(8.5, 3, 'y', 64), rig.M('paintGrey', 'casing', steamT));
-    upper.position.y = HALF + 0.5 + 1.6;
-    rig.part(upper, 'upperShield');
-    const lower = rig.mesh(cylinder(7.25, 2, 'y', 64), rig.M('paintGrey', 'casing', waterT));
-    lower.position.y = -HALF - 0.5 - 1.1;
-    rig.part(lower, 'lowerShield');
+    this.core = new Core3d(ctx, sim);
+    this.core.thermalRange = this.thermalRange;
+    b.plant.add(this.core.group);
+    buildReactor(b);
+    this.circuit = buildCircuit(b);
+    this.steam = buildSteamPlant(b);
+    this.buildings = buildBuildings(b, PLUG_FLOOR_RADIUS - 0.1, this.steam.turbines);
 
-    // --- two loops, one either side: two drums above, four pumps beside
-    const drumMat = rig.M('stainless', 'casing', steamT);
-    const pumpMat = rig.M('paintBlue', 'casing', waterT);
-    const pipeMat = rig.M('steel', 'casing', waterT);
-    for (const side of [-1, 1]) {
-      for (const dx of [11.5, 15.5]) {
-        const drum = rig.mesh(cylinder(1.45, 30, 'z', 40), drumMat);
-        drum.position.set(side * dx, 15, 0);
-        rig.part(drum, 'drum', `drum${side}${dx}`, { live: (u) => `${formatValue(o[side < 0 ? 'drumPressure1' : 'drumPressure2'] ?? 0, 'pressure', u)} · level ${formatValue(o[side < 0 ? 'level1' : 'level2'] ?? 0, 'level', u)}` });
-      }
-      [-9, -3, 3, 9].forEach((z, i) => {
-        const pump = rig.mesh(cylinder(1.1, 7, 'y', 28), pumpMat);
-        pump.position.set(side * 23, -4, z);
-        const n = `${side < 0 ? 1 : 2}${i + 1}`;
-        rig.part(pump, 'pump', `pump${n}`, { name: `Main circulation pump ${n}`, live: (u) => formatValue(o[`mcpFlow${n}`] ?? 0, 'volumeFlow', u) });
-      });
-      const riser = rig.mesh(rodBetween(v3(side * 4, HALF + 3.6, 0), v3(side * 12, 13.6, 0), 0.9), pipeMat);
-      rig.part(riser, 'riser', `riser${side}`);
-      const feeder = rig.mesh(rodBetween(v3(side * 23, -8.4, 0), v3(side * 4, -HALF - 2.7, 0), 0.7), pipeMat);
-      rig.part(feeder, 'feeder', `feeder${side}`);
-      rig.mesh(rodBetween(v3(side * 15.5, 13.6, 0), v3(side * 23, -0.4, 0), 0.6), pipeMat, feeder);
-      this.coolant.push(
-        ctx.flows.addPath({
-          group: 'coolant',
-          points: [v3(side * 15.5, 13.6, 0), v3(side * 23, -0.4, 0), v3(side * 23, -8.4, 0), v3(side * 4, -HALF - 2.7, 0), v3(side * 3, 0, 0), v3(side * 4, HALF + 3.6, 0), v3(side * 12, 13.6, 0)],
-          radius: 0.5,
-          count: 220,
-          size: 0.45,
-          colors: [FLOW.coolant, FLOW.coolant, FLOW.mixture],
-        }),
-      );
-      const steamLine = rig.mesh(rodBetween(v3(side * 12, 16.5, 0), v3(45, 9, side * 15), 0.45), rig.M('paintWhite', 'casing', steamT));
-      rig.part(steamLine, 'steamLine', `steamLine${side}`);
-      this.steam.push(ctx.flows.addPath({ group: 'steam', points: [v3(side * 12, 16.5, 0), v3(45, 9, side * 15), v3(45, 3, side * 15)], radius: 0.35, count: 160, size: 0.5, colors: [FLOW.steam] }));
-      this.feed.push(ctx.flows.addPath({ group: 'feed', points: [v3(45, -5.5, side * 15), v3(30, -9, side * 15), v3(side * 19, -9, side * 4), v3(side * 13.5, 14, side * 4)], radius: 0.3, count: 120, size: 0.4, colors: [FLOW.condensate, FLOW.feedwater] }));
-    }
-    rig.tag(v3(-13.5, 18, 0), 'drum', 'drum-1');
-    rig.tag(v3(-23, 1, 0), 'pump', 'pump11');
-
-    // --- turbine hall: two machines end to end
-    [-15, 15].forEach((z, i) => {
-      const n = 7 + i;
-      const set = new THREE.Group();
-      this.root.add(set);
-      set.position.set(45, 1.5, z);
-      const turbine = rig.mesh(cylinder(2.4, 15, 'z', 40), rig.M('paintGrey', 'casing', steamT), set);
-      turbine.position.z = -4;
-      const generator = rig.mesh(cylinder(1.9, 9, 'z', 40), rig.M('paintRed', 'casing', () => 45), set);
-      generator.position.z = 8.5;
-      rig.part(set, 'turbine', `tg${n}`, { name: `Turbogenerator ${n}`, live: (u) => `${formatValue(o[`tg${n}Output`] ?? 0, 'megawatt', u)} · ${formatValue(o[`tg${n}Rpm`] ?? 0, 'rpm', u)}` });
-      const condenser = rig.mesh(box(8, 6, 14), rig.M('darkSteel', 'casing', () => 35));
-      condenser.position.set(45, -5.5, z - 4);
-      rig.part(condenser, 'condenser', `condenser${n}`);
-    });
-    rig.tag(v3(45, 5.5, -15), 'turbine', 'tg7');
+    const where = sections(sim);
+    this.cutPresets = presets(where);
+    this.flows = new PlantFlows(ctx, sim, this.circuit, this.steam, { row: where.row, column: where.row, closeRow: where.rodZ, closeX: where.rodX });
+    this.pumpAngle = this.circuit.pumps.map(() => 0);
+    this.turbineAngle = this.steam.turbines.map(() => 0);
+    this.options = [
+      {
+        id: 'buildings',
+        label: 'Buildings',
+        hint: 'Walls, floors and roofs. Without them the plant stands in the open.',
+        get: () => b.buildings.visible,
+        set: (on) => {
+          b.buildings.visible = on;
+          ctx.stage.shadowsChanged();
+        },
+      },
+    ];
+    this.choices = [
+      {
+        id: 'coreField',
+        label: 'Core colours',
+        hint: 'What the colours of the fuel channels show, along the height of each.',
+        options: CORE_FIELDS,
+        get: () => this.core.field,
+        set: (value) => this.core.setField(value as CoreField),
+      },
+    ];
 
     this.overlay = new RbmkHud(sim);
     this.hud = this.overlay.el;
   }
 
-  statusText(): string {
-    return 'Stand-in model: the unit in 3D follows.';
-  }
-
   update(frame: FrameInfo): void {
     const o = this.sim.outputs;
-    [o.flow1 ?? 0, o.flow2 ?? 0].forEach((flow, i) => {
-      const share = flow / 5200;
-      this.coolant[i]!.speed = 1 + 9 * share;
-      this.coolant[i]!.density = Math.min(1, share * 1.1);
-      const steam = (o[`steam${i + 1}`] ?? 0) / 780;
-      this.steam[i]!.speed = 4 + 14 * steam;
-      this.steam[i]!.density = Math.min(1, steam);
-      const feed = (o[`feed${i + 1}`] ?? 0) / 780;
-      this.feed[i]!.speed = 1 + 4 * feed;
-      this.feed[i]!.density = Math.min(1, feed);
+    this.core.units = frame.units;
+    this.core.update();
+    this.flows.update();
+
+    // What turns is shown turning far slower than it does: a pump at 1,000 and a turbine at
+    // 3,000 revolutions a minute would be a blur. At speed each makes about one turn a second.
+    const dt = frame.paused ? 0 : frame.dtReal * Math.min(1, Math.max(0.05, frame.rate));
+    this.circuit.pumps.forEach((pump, i) => {
+      this.pumpAngle[i] = (this.pumpAngle[i]! + dt * 2 * Math.PI * 1.1 * ((o[`mcpSpeed${pump.loop}${pump.n}`] ?? 0) / PUMPS.speed)) % (2 * Math.PI);
+      pump.rotor.rotation.y = -this.pumpAngle[i]!;
     });
+    this.steam.turbines.forEach((turbine, i) => {
+      this.turbineAngle[i] = (this.turbineAngle[i]! + dt * 2 * Math.PI * 0.9 * ((o[`tg${turbine.set}Rpm`] ?? 0) / 3000)) % (2 * Math.PI);
+      turbine.rotor.rotation.z = this.turbineAngle[i]!;
+    });
+    // the water in the drums stands where the level gauges say
+    for (const drum of this.circuit.drums) drum.level.value = CIRCUIT.drum.y - DRUMS.radius + DRUMS.zeroLevel + (o[`level${drum.loop}`] ?? 0);
     this.rig.updateThermal(this.thermalRange);
     this.overlay.update(frame);
   }
 
+  statusText(): string {
+    const o = this.sim.outputs;
+    return `${((o.power ?? 0) / 1e6).toFixed(0)} MW thermal · ${((o.gross ?? 0) / 1e6).toFixed(0)} MW electric`;
+  }
+
   setThermalView(on: boolean): void {
     this.rig.setThermalView(on);
+    this.core.setThermal(on);
   }
 
   dispose(): void {
+    this.core.dispose();
     this.root.traverse((obj) => {
       const m = obj as THREE.Mesh;
       if (m.isMesh) m.geometry.dispose();
@@ -180,4 +144,113 @@ export class RbmkView implements PlantView {
     this.kit.dispose();
     this.stop();
   }
+}
+
+/** Where the sections pass: through the axes of a row of channels, and through a manual rod near the middle. */
+interface Sections {
+  row: number;
+  rodX: number;
+  rodZ: number;
+}
+
+function sections(sim: RbmkPlant): Sections {
+  const { layout } = sim;
+  const lat = layout.lattice;
+  // a manual rod near the axis, for the close view of a rod beside a fuel channel
+  let near = layout.rods[0]!.column;
+  let best = Infinity;
+  layout.rods.forEach((rod, r) => {
+    if (sim.rods.kind[r] !== RR) return;
+    const d = Math.hypot(lat.x(rod.column) - 1.5, lat.y(rod.column) + 1.5);
+    if (d < best) {
+      best = d;
+      near = rod.column;
+    }
+  });
+  // a row of the lattice through the middle of the core: the plane passes through the axes of its channels
+  return { row: -lat.pitch / 2, rodX: lat.x(near), rodZ: lat.y(near) };
+}
+
+/** The sections on offer, each with the place to look at it from. */
+function presets(where: Sections): CutPreset[] {
+  const { row, rodX: rx, rodZ: rz } = where;
+  const mid = (REACTOR.coreBottom + REACTOR.coreTop) / 2;
+  const pumpZ = CIRCUIT.pump.z[2];
+  const drumX = CIRCUIT.drum.x[0];
+  const T = TURBINE_HALL;
+  const tg = T.sets[1];
+  return [
+    {
+      id: 'section',
+      label: 'Section through the unit',
+      description: 'The classic cross-section: reactor hall, drum separators and pumps either side of the reactor, deaerator bay and turbine hall. Everything towards the neighbouring unit is removed.',
+      planes: [{ normal: [0, 0, 1], offset: row }],
+      range: [-26, 26],
+      cutInternals: true,
+      cutFixtures: true,
+      camera: { position: [26, 36, 132], target: [30, 21, 0] },
+    },
+    {
+      id: 'reactor',
+      label: 'Reactor, quarter removed',
+      description: 'A quarter of the reactor and of everything round it lifted out, down to the axis.',
+      planes: [
+        { normal: [0, 0, 1], offset: row },
+        { normal: [-1, 0, 0], offset: -row },
+      ],
+      wedge: true,
+      range: [-10, 10],
+      cutInternals: true,
+      cutFixtures: true,
+      camera: { position: [-34, 50, 40], target: [0, 24, 0] },
+    },
+    {
+      id: 'plan',
+      label: 'Plan through the core',
+      description: 'Everything above a level removed: slide it through the height of the core to see how the power is spread at each level.',
+      planes: [{ normal: [0, 1, 0], offset: mid }],
+      range: [REACTOR.channelBottom, REACTOR.floor + 1],
+      cutInternals: true,
+      cutFixtures: true,
+      camera: { position: [0.5, 62, 17], target: [0, mid, 0] },
+    },
+    {
+      id: 'channel',
+      label: 'A control rod among fuel channels',
+      description: 'Close to the middle of the core, cut through a row with a manual rod in it: absorber above, graphite displacer below, and the column of water under that.',
+      planes: [{ normal: [0, 0, 1], offset: rz }],
+      range: [rz - 3, rz + 3],
+      cutInternals: true,
+      cutFixtures: true,
+      camera: { position: [rx + 0.6, mid + 1.2, rz + 6.5], target: [rx, mid - 0.4, rz] },
+    },
+    {
+      id: 'loop',
+      label: 'One circulation loop',
+      description: 'Cut through a main circulation pump of the loop on the turbine side: drum separators above, downcomers to the suction header, the pump in its tank under the motor floor, and the pressure header that feeds the channels.',
+      planes: [{ normal: [0, 0, 1], offset: pumpZ }],
+      range: [-14, 14],
+      cutInternals: true,
+      cutFixtures: true,
+      camera: { position: [50, 33, 47], target: [22, 21, 0] },
+    },
+    {
+      id: 'drum',
+      label: 'Drum separator, along its length',
+      description: 'One of the four drums cut along its axis: water in its lower half, steam above; the steam-water lines come in underneath, steam leaves from the top, feedwater arrives at one end and the downcomers take the water away.',
+      planes: [{ normal: [1, 0, 0], offset: drumX }],
+      range: [10, 34],
+      cutInternals: true,
+      cutFixtures: true,
+      camera: { position: [50, 46, 15], target: [drumX, 37.5, -1] },
+    },
+    {
+      id: 'turbine',
+      label: 'Turbine 8, along the shaft',
+      description: 'Turbogenerator 8, the machine of the rundown test, cut along its shaft: two double-flow low-pressure cylinders, the high-pressure cylinder, two more low-pressure cylinders, the generator and its exciter, with a condenser under each low-pressure cylinder.',
+      planes: [{ normal: [1, 0, 0], offset: T.hall.axis }],
+      range: [T.hall.x0 + 2, T.hall.x1 - 2],
+      camera: { position: [T.hall.axis + 84, 36, tg.z + 2], target: [T.hall.axis, 8, tg.z - 0.5] },
+    },
+  ];
 }

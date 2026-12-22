@@ -17,6 +17,12 @@ export interface FlowPathOptions {
   points: THREE.Vector3[];
   /** how far particles spread sideways from the centre line, m */
   radius?: number;
+  /**
+   * The share of that radius about the centre line that is left empty, 0..1. A flow inside a
+   * closed pipe cannot be seen; with its particles kept outside the pipe's wall it rides along
+   * the pipe instead, which is how the flows of a plant full of pipes are shown.
+   */
+  hollow?: number;
   /** number of particles */
   count: number;
   /** diameter of a particle, m */
@@ -51,6 +57,7 @@ export class FlowPath {
 
   readonly count: number;
   readonly radius: number;
+  readonly hollow: number;
   readonly size: number;
   readonly fadeIn: number;
   readonly fadeOut: number;
@@ -73,6 +80,7 @@ export class FlowPath {
     this.group = o.group;
     this.count = o.count;
     this.radius = o.radius ?? 0.006;
+    this.hollow = Math.min(1, Math.max(0, o.hollow ?? 0));
     this.size = o.size ?? 0.012;
     this.fadeIn = o.fadeIn ?? 0.06;
     this.fadeOut = o.fadeOut ?? 0.06;
@@ -114,9 +122,10 @@ export class FlowPath {
   }
 
   reseed(i: number): void {
-    // uniform over a disc
+    // uniform over a disc, or over the ring that is left of it
     const a = Math.random() * Math.PI * 2;
-    const r = Math.sqrt(Math.random());
+    const h = this.hollow * this.hollow;
+    const r = Math.sqrt(h + (1 - h) * Math.random());
     this.ox[i] = Math.cos(a) * r;
     this.oy[i] = Math.sin(a) * r;
   }
@@ -139,11 +148,14 @@ const VERT = /* glsl */ `
   attribute float psize;
   uniform float uScale;
   uniform float uMinPx;
+  uniform float uMinRef;
   varying vec4 vColor;
   void main() {
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     // a particle that is shown never shrinks to nothing, however far away it is
-    gl_PointSize = psize > 0.0 ? clamp(psize * uScale / max(0.05, -mv.z), uMinPx, 64.0) : 0.0;
+    // the smallest particles are let off part of the minimum, or a bundle of thin lines would be a haze from afar
+    float least = uMinPx * (uMinRef > 0.0 ? clamp(psize / uMinRef, 0.3, 1.0) : 1.0);
+    gl_PointSize = psize > 0.0 ? clamp(psize * uScale / max(0.05, -mv.z), least, 64.0) : 0.0;
     gl_Position = projectionMatrix * mv;
     vColor = pcolor;
   }
@@ -181,6 +193,10 @@ export class FlowSystem {
   set minPixels(px: number) {
     this.uMinPx.value = px;
   }
+  /** particles of this size (m) and larger get the whole of `minPixels`, smaller ones in proportion; 0 gives it to all */
+  set minPixelsFrom(size: number) {
+    this.uMinRef.value = size;
+  }
   /** 0 on a dark backdrop, 1 on a pale one: how firmly the particles are outlined */
   set contrast(v: number) {
     this.uRim.value = Math.min(1, Math.max(0, v));
@@ -196,6 +212,7 @@ export class FlowSystem {
   private hiddenGroups = new Set<string>();
   private uScale = { value: 800 };
   private uMinPx = { value: 0 };
+  private uMinRef = { value: 0 };
   private uRim = { value: 0 };
   private uFront = { value: 1 };
   private uBehind = { value: 0.16 };
@@ -213,6 +230,7 @@ export class FlowSystem {
     this.paths.length = 0;
     this.hiddenGroups.clear();
     this.uMinPx.value = 0;
+    this.uMinRef.value = 0;
     this.dirty = true;
     this.rebuild();
   }
@@ -250,7 +268,7 @@ export class FlowSystem {
       new THREE.ShaderMaterial({
         vertexShader: VERT,
         fragmentShader: FRAG,
-        uniforms: { uScale: this.uScale, uMinPx: this.uMinPx, uRim: this.uRim, uAlpha: behind ? this.uBehind : this.uFront },
+        uniforms: { uScale: this.uScale, uMinPx: this.uMinPx, uMinRef: this.uMinRef, uRim: this.uRim, uAlpha: behind ? this.uBehind : this.uFront },
         transparent: true,
         depthWrite: false,
         depthTest: true,

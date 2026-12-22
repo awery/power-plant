@@ -378,6 +378,8 @@ export interface PlantView {
   readonly extent: number;
   /** height of the ground below the model's origin, metres (negative when the origin is above ground) */
   readonly floorY?: number;
+  /** nothing large moves in the model: its shadows need not be drawn again every frame */
+  readonly staticShadows?: boolean;
   readonly flowGroups: FlowGroupSpec[];
   readonly cutPresets: CutPreset[];
   readonly cameraHome: { position: [number, number, number]; target: [number, number, number] };

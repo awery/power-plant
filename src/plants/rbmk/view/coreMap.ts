@@ -6,9 +6,10 @@ import type { UnitSystem } from '../../../core/types';
 import { formatValue } from '../../../core/units';
 import { CoreMap, HEAT_GRADIENT, heatColor } from '../../../ui/CoreMap';
 import { h, setText } from '../../../ui/dom';
-import { AR, AZ, DETECTOR, FUEL, KIND_NAMES, LAR, RR, USP } from '../layout';
+import { AR, AZ, DETECTOR, FUEL, LAR, RR, USP } from '../layout';
 import { LAYERS } from '../params';
 import type { RbmkPlant } from '../plant';
+import { describeColumn } from './describe';
 
 export const ROD_COLORS: Record<number, string> = {
   [RR]: '#d9d9d9',
@@ -174,39 +175,8 @@ export class CoreMapPane {
   }
 
   private describe(c: number): string | null {
-    const core = this.sim.picture;
-    const { layout, rods } = this.sim;
-    const kind = layout.kind[c]!;
-    const where = layout.label(c);
-    const u = this.units;
-    if (kind === FUEL) {
-      const f = layout.fuelAt[c]!;
-      if (core.absorberIn[f]) return `Additional absorber ${where}\nA steel absorber in place of fuel, holding down the reactivity of fresh fuel.`;
-      const NZ = LAYERS;
-      let fuel = 0;
-      let graphite = 0;
-      let burnup = 0;
-      for (let k = 0; k < NZ; k++) {
-        fuel = Math.max(fuel, core.fuelT[f * NZ + k]!);
-        graphite = Math.max(graphite, core.graphiteT[f * NZ + k]!);
-        burnup += core.burnup[f * NZ + k]! / NZ;
-      }
-      const mean = core.thermalPower / core.fuelCount;
-      return (
-        `Fuel channel ${where} · loop ${layout.loop[f]! + 1}\n` +
-        `${(core.channelPower[f]! / 1e6).toFixed(2)} MW · ${mean > 0 ? (core.channelPower[f]! / mean).toFixed(2) : '0'} × mean\n` +
-        `water ${formatValue(core.flowIn[f]!, 'tonneFlow', u, 1)} · steam at outlet ${(core.exitQuality[f]! * 100).toFixed(1)} %\n` +
-        `fuel ${formatValue(fuel, 'temperature', u)} · graphite ${formatValue(graphite, 'temperature', u)}\n` +
-        `burn-up ${burnup.toFixed(1)} MWd/kg`
-      );
-    }
-    if (kind === DETECTOR) return `Axial detector channel ${where}\nSeven detectors along the height: what the operator knows of the power's shape from top to bottom.`;
-    const r = layout.rodAt[c]!;
-    const at = rods.position[r]!;
-    const travel = rods.travel(r);
-    const state = rods.stuck[r] ? 'stuck' : rods.scram && rods.scrams(r) && at < travel ? 'driving in on AZ-5' : rods.drive[r]! > 0 ? 'going in' : rods.drive[r]! < 0 ? 'coming out' : at <= 0 ? 'withdrawn' : at >= travel ? 'fully in' : 'standing';
-    const from = kind === USP ? 'from below' : 'from above';
-    return `${KIND_NAMES[kind]} ${where} · zone ${layout.zone[c]! + 1}\n${at.toFixed(2)} m in of ${travel.toFixed(1)} m, ${from} · ${state}${rods.selected[r] ? '\npicked' : ''}`;
+    const text = describeColumn(this.sim, c, this.units);
+    return [text.title, ...text.lines].join('\n');
   }
 
   private pick(c: number, more: boolean): void {

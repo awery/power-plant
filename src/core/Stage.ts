@@ -33,6 +33,9 @@ function css(c: Rgb): string {
   return `rgb(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])})`;
 }
 
+/** The coarsest the scene is ever drawn: below this the picture is not worth having. */
+const MIN_RESOLUTION = 0.5;
+
 export class Stage {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
@@ -57,6 +60,30 @@ export class Stage {
   private hemi: THREE.HemisphereLight;
   /** half-width of the shadow map's footprint when it was last laid out, metres */
   private shadowHalf = 0;
+  /**
+   * For a scene in which nothing large moves: the shadows are drawn again only when the light
+   * has moved, when asked (`shadowsChanged`), and now and then for the sake of the small things
+   * that do turn. Drawing them is a second pass over the whole scene, which a large plant
+   * cannot afford every frame.
+   */
+  staticShadows = false;
+  /**
+   * The share of the screen's own resolution the scene is drawn at. A large plant in section
+   * costs a modest graphics card about as much as it has pixels to fill, so when the frames come
+   * too slowly the picture is drawn coarser, and finer again once there is time to spare.
+   */
+  resolution = 1;
+  /** Set to false to draw at full resolution whatever it costs. */
+  adaptive = true;
+  private readonly fullRatio: number;
+  private frameMs = 16;
+  private sinceChange = 0;
+  private ceiling = 1;
+  private ceilingAge = 0;
+  private raisedFrom = 0;
+  private shadowStale = true;
+  private shadowAge = 0;
+  private readonly shadowFrom = new THREE.Vector3(NaN, NaN, NaN);
   private floor: THREE.Group;
   private floorCanvas = document.createElement('canvas');
   private floorMap: THREE.CanvasTexture | null = null;
@@ -67,7 +94,8 @@ export class Stage {
 
   constructor(readonly container: HTMLElement) {
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.fullRatio = Math.min(window.devicePixelRatio, 2);
+    renderer.setPixelRatio(this.fullRatio);
     renderer.localClippingEnabled = true;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -231,8 +259,61 @@ export class Stage {
     }
     this.controls.update();
     this.layOut();
+    this.pace(dt);
+    const shadows = this.renderer.shadowMap;
+    if (this.staticShadows) {
+      shadows.autoUpdate = false;
+      const moved = this.shadowFrom.distanceToSquared(this.key.position) > 1e-6;
+      if (moved || this.shadowStale || ++this.shadowAge >= 40 || this.key.shadow.needsUpdate) {
+        shadows.needsUpdate = true;
+        this.shadowFrom.copy(this.key.position);
+        this.shadowStale = false;
+        this.shadowAge = 0;
+      }
+    } else shadows.autoUpdate = true;
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
+  }
+
+  /**
+   * Keeps the frames coming: below about 33 a second the resolution drops by what should bring
+   * them back (the cost goes with the number of pixels), and it creeps up again while frames
+   * arrive at the screen's own pace. A step up that had to be taken back at once is not tried
+   * again for a while, or the picture would pump.
+   */
+  private pace(dt: number): void {
+    if (dt <= 0) return;
+    if (!this.adaptive) {
+      if (this.resolution !== 1) this.setResolution(1);
+      return;
+    }
+    this.frameMs += (dt * 1000 - this.frameMs) * 0.08;
+    this.sinceChange += dt;
+    this.ceilingAge += dt;
+    if (this.ceilingAge > 20) this.ceiling = 1;
+    if (this.sinceChange < 1) return;
+    if (this.frameMs > 30 && this.resolution > MIN_RESOLUTION) {
+      if (this.raisedFrom > 0 && this.sinceChange < 4) {
+        this.ceiling = this.raisedFrom;
+        this.ceilingAge = 0;
+      }
+      this.raisedFrom = 0;
+      this.setResolution(Math.max(MIN_RESOLUTION, this.resolution * Math.max(0.6, Math.sqrt(23 / this.frameMs))));
+    } else if (this.frameMs < 19.5 && this.resolution < this.ceiling - 0.01 && this.sinceChange > 2) {
+      this.raisedFrom = this.resolution;
+      this.setResolution(Math.min(this.ceiling, this.resolution * 1.15));
+    }
+  }
+
+  private setResolution(share: number): void {
+    this.resolution = share;
+    this.sinceChange = 0;
+    this.renderer.setPixelRatio(this.fullRatio * share);
+  }
+
+  /** Something that casts a shadow has changed: a section moved, a part was hidden. */
+  shadowsChanged(): void {
+    this.shadowStale = true;
   }
 
   private resize(): void {

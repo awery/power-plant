@@ -31,6 +31,40 @@ interface Entry {
 
 const FAR = 1e5;
 
+// The planes are given to the fragment shader by three.js; the vertex shader needs them too.
+const HARD_CLIP_PARS = /* glsl */ `
+#if defined(USE_CLIP_DISTANCE) && NUM_CLIPPING_PLANES > 0
+  uniform vec4 clippingPlanes[NUM_CLIPPING_PLANES];
+#endif
+`;
+// Distance of the vertex from each plane, positive on the side that is kept. Where either plane
+// removes, the card cuts at both. A wedge is removed only where both planes cut, and what is
+// kept of it is not the meeting of two half-spaces, so it is drawn in two goes (see `watch`):
+// what the first plane keeps (distance 0), then what it cuts but the second keeps (1 and 2).
+const HARD_CLIP_VERTEX = /* glsl */ `
+#if defined(USE_CLIP_DISTANCE) && NUM_CLIPPING_PLANES > 0
+  float hardClip0 = clippingPlanes[0].w - dot(vClipPosition, clippingPlanes[0].xyz);
+  #if NUM_CLIPPING_PLANES > 1
+    float hardClip1 = clippingPlanes[1].w - dot(vClipPosition, clippingPlanes[1].xyz);
+  #else
+    float hardClip1 = 1.0;
+  #endif
+  gl_ClipDistance[0] = hardClip0;
+  #if UNION_CLIPPING_PLANES == NUM_CLIPPING_PLANES
+    gl_ClipDistance[1] = hardClip1;
+  #else
+    gl_ClipDistance[1] = -hardClip0;
+    gl_ClipDistance[2] = hardClip1;
+  #endif
+#endif
+`;
+// ...and then nothing is left for the fragment shader to throw away
+const HARD_CLIP_FRAGMENT = /* glsl */ `
+#ifndef HARD_CLIP
+  #include <clipping_planes_fragment>
+#endif
+`;
+
 export class Cutaway {
   /** three.js keeps the positive side of each plane */
   readonly planes = [new THREE.Plane(new THREE.Vector3(0, -1, 0), FAR), new THREE.Plane(new THREE.Vector3(0, -1, 0), FAR)];
@@ -44,6 +78,136 @@ export class Cutaway {
   offset = 0;
 
   private entries: Entry[] = [];
+
+  /**
+   * Whether the graphics card can cut at the planes while it is still dealing with triangles
+   * (clip distances), rather than by throwing fragments away afterwards. It matters a great
+   * deal for a large model: a shader that may throw a fragment away cannot have its hidden
+   * surfaces rejected before they are shaded, so a section through a building full of rooms
+   * shades every wall behind every wall.
+   */
+  hardClip = false;
+  private gl: WebGL2RenderingContext | null = null;
+  private clip0 = 0;
+  /** the clip distances switched on at the moment, as bits */
+  private enabled = 0;
+  private twins: { twin: THREE.Mesh; material: THREE.Material }[] = [];
+
+  /** Find out what the graphics card can do. Call once, before any material is made. */
+  useRenderer(renderer: THREE.WebGLRenderer): void {
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    // `?clip=soft` in the address falls back on cutting fragment by fragment, should a graphics driver make a mess of this
+    const soft = typeof location !== 'undefined' && new URLSearchParams(location.search).get('clip') === 'soft';
+    const ext = !soft && renderer.extensions.has('WEBGL_clip_cull_distance') ? (gl.getExtension('WEBGL_clip_cull_distance') as { CLIP_DISTANCE0_WEBGL: number } | null) : null;
+    this.hardClip = !!ext;
+    this.gl = ext ? gl : null;
+    this.clip0 = ext ? ext.CLIP_DISTANCE0_WEBGL : 0;
+    // Whatever else is drawn must find the distances switched off. three.js tells every object
+    // that it is about to be drawn through a hook that does nothing until it is replaced: here
+    // it is replaced for all of them at once, and `watch` replaces it again for the meshes
+    // that are cut by the card.
+    if (ext) THREE.Object3D.prototype.onBeforeRender = () => this.want(0);
+  }
+
+  /**
+   * Make a material cut at the planes in the vertex stage where that is possible. To be called
+   * from its onBeforeCompile, after any other changes to the shader; the material must have been
+   * through `prepare` first.
+   */
+  static hardClipShader(shader: { vertexShader: string; fragmentShader: string }): void {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <clipping_planes_pars_vertex>', `#include <clipping_planes_pars_vertex>\n${HARD_CLIP_PARS}`)
+      .replace('#include <clipping_planes_vertex>', `#include <clipping_planes_vertex>\n${HARD_CLIP_VERTEX}`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', HARD_CLIP_FRAGMENT);
+  }
+
+  /** Mark a material as one whose shader has been through `hardClipShader`. */
+  prepare(material: THREE.Material): void {
+    if (!this.hardClip) return;
+    (material as THREE.Material & { extensions?: object }).extensions = { clipCullDistance: true };
+    material.defines = { ...(material.defines ?? {}), HARD_CLIP: '' };
+    material.userData.hardClip = true;
+  }
+
+  /**
+   * The clip distances have to be switched on for exactly the draws whose shaders write them.
+   * Every mesh under `root` whose material does is made to ask for them as it is drawn; every
+   * other object asks for none (see `useRenderer`). Switching them costs the graphics card far
+   * more than the call suggests, so it is done only when what is asked for changes: the meshes
+   * that are cut alike are drawn one after another, and a frame has a handful of changes.
+   *
+   * Each mesh that can be cut is also given a twin, drawn only while a wedge is removed: the
+   * second of the two goes a wedge takes. The twin shares the mesh's shape and material and
+   * hangs from it, so it follows whatever the mesh does.
+   */
+  watch(root: THREE.Object3D): void {
+    if (!this.hardClip) return;
+    const meshes: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    });
+    for (const mesh of meshes) {
+      const material = mesh.material;
+      if (Array.isArray(material) || !material.userData.hardClip) continue;
+      mesh.onBeforeRender = this.first;
+      const many = mesh as THREE.InstancedMesh;
+      let twin: THREE.Mesh;
+      if (many.isInstancedMesh) {
+        const copy = new THREE.InstancedMesh(mesh.geometry, material, many.count);
+        copy.instanceMatrix = many.instanceMatrix;
+        copy.instanceColor = many.instanceColor;
+        copy.boundingSphere = many.boundingSphere;
+        copy.boundingBox = many.boundingBox;
+        twin = copy;
+      } else twin = new THREE.Mesh(mesh.geometry, material);
+      twin.castShadow = false;
+      twin.receiveShadow = mesh.receiveShadow;
+      twin.renderOrder = mesh.renderOrder;
+      twin.frustumCulled = mesh.frustumCulled;
+      twin.visible = false;
+      // never pointed at: the mesh itself is
+      twin.raycast = () => {};
+      twin.onBeforeRender = (_r, _s, _c, _g, mat) => {
+        if (many.isInstancedMesh) (twin as THREE.InstancedMesh).count = many.count;
+        this.second(mat);
+      };
+      mesh.add(twin);
+      this.twins.push({ twin, material });
+    }
+    this.showTwins();
+  }
+
+  private showTwins(): void {
+    for (const { twin, material } of this.twins) twin.visible = this.active && this.wedge && material.clippingPlanes !== null;
+  }
+
+  /** Nothing is cut by the card from here on, until a mesh asks otherwise. Call before each frame is drawn. */
+  plain(): void {
+    this.want(0);
+  }
+
+  /** Which of the three distances the next draw needs, as bits. */
+  private want(mask: number): void {
+    if (mask === this.enabled || !this.gl) return;
+    const gl = this.gl;
+    for (let i = 0; i < 3; i++) {
+      const bit = 1 << i;
+      if ((mask & bit) === (this.enabled & bit)) continue;
+      if (mask & bit) gl.enable(this.clip0 + i);
+      else gl.disable(this.clip0 + i);
+    }
+    this.enabled = mask;
+  }
+
+  // a section removes where either plane does: both distances; of a wedge, this go keeps what the first plane keeps
+  private first = (_r: unknown, _s: unknown, _c: unknown, _g: unknown, material: THREE.Material): void => {
+    this.want(material.userData.hardClip && material.clippingPlanes ? (material.clipIntersection ? 1 : 3) : 0);
+  };
+
+  // ...and this one what the first plane removes but the second keeps
+  private second(material: THREE.Material): void {
+    this.want(material.clippingPlanes ? 6 : 0);
+  }
 
   register<T extends THREE.Material>(material: T, kind: CutKind): T {
     this.entries.push({
@@ -60,6 +224,7 @@ export class Cutaway {
 
   unregisterAll(): void {
     this.entries = [];
+    this.twins = [];
   }
 
   /** Select a preset (or none) and optionally move its first plane. */
@@ -135,6 +300,7 @@ export class Cutaway {
 
   private reconfigure(): void {
     for (const e of this.entries) this.configure(e);
+    this.showTwins();
   }
 
   private configure(e: Entry): void {

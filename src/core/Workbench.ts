@@ -99,6 +99,9 @@ export class Workbench {
 
   constructor(container: HTMLElement) {
     this.stage = new Stage(container);
+    this.cutaway.useRenderer(this.stage.renderer);
+    // the shadows are drawn first, by shaders that know nothing of clip distances
+    this.stage.scene.onBeforeRender = () => this.cutaway.plain();
     this.parts = new PartRegistry(this.cutaway);
     this.stage.scene.add(this.flows.object);
     this.bindPointer(this.stage.renderer.domElement);
@@ -145,8 +148,11 @@ export class Workbench {
     this.definition = def;
     this.instance = instance;
     this.stage.setExtent(instance.view.extent, instance.view.floorY ?? 0);
+    this.stage.staticShadows = !!instance.view.staticShadows;
+    this.stage.shadowsChanged();
     this.flows.extent = instance.view.extent;
     this.stage.scene.add(instance.view.root);
+    this.cutaway.watch(instance.view.root);
     this.parts.setPickRoots([instance.view.root]);
     this.parts.setLabelsVisible(this.labels);
     this.flowOn.clear();
@@ -386,19 +392,23 @@ export class Workbench {
     // a cut that clears the fixtures away clears the flows on that side with them
     const point = this.cutPoint;
     this.flows.removed = preset?.cutFixtures ? (x, y, z) => this.cutaway.isRemoved(point.set(x, y, z)) : null;
+    this.stage.shadowsChanged();
   }
 
   setCutOffset(offset: number): void {
     this.cutaway.setOffset(offset);
+    this.stage.shadowsChanged();
   }
 
   setCutInternals(on: boolean): void {
     this.cutaway.setCutInternals(on);
+    this.stage.shadowsChanged();
     this.emit('settings', null);
   }
 
   setGhost(opacity: number): void {
     this.cutaway.setGhost(opacity);
+    this.stage.shadowsChanged();
   }
 
   setThermal(on: boolean): void {
