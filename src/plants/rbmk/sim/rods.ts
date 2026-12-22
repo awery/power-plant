@@ -126,28 +126,37 @@ export class Rods {
     return kind === RR || kind === AZ || kind === LAR;
   }
 
-  /** What rod r puts in each node of its channel when inserted by s metres: absorber and water fractions, the rest displacer. */
-  private fill(r: number, s: number, absorber: Float64Array, water: Float64Array): void {
-    const { layers, dz } = this;
+  /**
+   * Where the parts of rod r stand when it is inserted by s metres (by default, where it is now):
+   * the absorber and the displacer, each from its lower to its upper end, in metres above the
+   * bottom of the core (they may reach outside it). A rod without a displacer gives an empty one.
+   */
+  spans(r: number, s: number = this.position[r]!, out: Float64Array = new Float64Array(4)): Float64Array {
     const H = CORE.height;
     // redesigned rods: a longer link, so that the withdrawn displacer reaches the bottom of the core
     const link = this.design.noWaterColumn ? H + RODS.parked - RODS.displacer : RODS.link;
-    let a0: number;
-    let a1: number;
-    let d0 = 0;
-    let d1 = 0;
+    out[2] = out[3] = 0;
     if (this.kind[r] === USP) {
       // from below: the absorber's upper end is s above the bottom of the core
-      a1 = s;
-      a0 = s - RODS.shortAbsorber;
+      out[1] = s;
+      out[0] = s - RODS.shortAbsorber;
     } else {
-      a0 = H + RODS.parked - s;
-      a1 = a0 + RODS.absorber;
+      out[0] = H + RODS.parked - s;
+      out[1] = out[0] + RODS.absorber;
       if (this.displaced(r)) {
-        d1 = a0 - link;
-        d0 = d1 - RODS.displacer;
+        out[3] = out[0] - link;
+        out[2] = out[3] - RODS.displacer;
       }
     }
+    return out;
+  }
+
+  private readonly span = new Float64Array(4);
+
+  /** What rod r puts in each node of its channel when inserted by s metres: absorber and water fractions, the rest displacer. */
+  private fill(r: number, s: number, absorber: Float64Array, water: Float64Array): void {
+    const { layers, dz } = this;
+    const [a0, a1, d0, d1] = this.spans(r, s, this.span) as unknown as [number, number, number, number];
     const o = r * layers;
     for (let k = 0; k < layers; k++) {
       const z0 = k * dz;

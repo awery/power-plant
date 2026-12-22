@@ -11,6 +11,12 @@ export function referenceData(): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
+/** The saved plant at full power, settled: what the app opens with. */
+export function fullPowerData(): ArrayBuffer {
+  const bytes = readFileSync(new URL('../../public/rbmk/full-power.bin', import.meta.url));
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
 export function referenceCore(): { core: RbmkCore; data: ArrayBuffer; k: number; drift: number; sameParams: boolean } {
   const core = new RbmkCore();
   const data = referenceData();

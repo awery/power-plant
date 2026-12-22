@@ -15,7 +15,11 @@
 import { pack, unpack } from '../../core/pack';
 import type { MessageLevel, PlantSim, SimEvent } from '../../core/types';
 import { FEED_PUMP_IDS, INPUT_DEFAULTS, REGULATOR_MODES } from './inputs';
+import type { CoreLayout } from './layout';
 import { CIRCUIT, CORE, ELECTRICAL, NEUTRONICS, PUMPS, REGULATION, plantDigest } from './params';
+import { PERIOD_LAG, PERIOD_STEADY } from './period';
+import { CorePicture } from './picture';
+import type { RbmkPlant } from './plant';
 import { Loop, type Supply } from './sim/circuit';
 import { GRAPHITE_WARP, RbmkCore } from './sim/core';
 import { Electrical } from './sim/electrical';
@@ -23,6 +27,7 @@ import { Feedwater, HEATING_CAPACITY } from './sim/feedwater';
 import { RodAssist } from './sim/operator';
 import { Protection } from './sim/protection';
 import { Regulators } from './sim/regulators';
+import type { Rods } from './sim/rods';
 import { SteamSystem } from './sim/steam';
 
 const NONE: Supply = { frequency: 0, voltage: 0 };
@@ -50,7 +55,7 @@ export interface LoadReport {
   current: boolean;
 }
 
-export class RbmkSim implements PlantSim {
+export class RbmkSim implements PlantSim, RbmkPlant {
   readonly inputs: Record<string, number> = { ...INPUT_DEFAULTS };
   readonly outputs: Record<string, number> = {};
   readonly faults: Record<string, boolean> = {};
@@ -70,6 +75,19 @@ export class RbmkSim implements PlantSim {
   /** Time-lapse asked for when step() is not told a scale (headless runs), and the factor in force now. */
   timeLapse = 1;
   warp = 1;
+  private asked = 1;
+  /**
+   * Take whole steps only: what step() is asked for beyond the last whole step is left for the
+   * next call, which is told so by what this one returns. For the app, where the clock comes in
+   * a frame at a time and a step costs the same whatever its length.
+   */
+  wholeSteps = false;
+  private readonly snapshot = new CorePicture(this.core.fuelCount, this.core.rods.count);
+  /** Counts whatever changes the core, so that its picture is taken again only when it is out of date. */
+  private changes = 0;
+  private pictured = -1;
+  /** Rate of change of the power as its meter follows it, 1/s. */
+  private measuredRate = 0;
   /** What the last load found. */
   report: LoadReport = { k: 1, drift: 0, current: true };
 
@@ -140,16 +158,89 @@ export class RbmkSim implements PlantSim {
   step(dt: number, budgetMs?: number, scale?: number): number {
     const started = budgetMs ? performance.now() : 0;
     const asked = scale === undefined ? this.timeLapse : scale > 4 ? scale : 1;
+    this.asked = asked;
+    // in slow motion the steps shrink with the clock, so that what is shown still moves smoothly
+    const longest = STEP * Math.min(1, scale ?? 1);
     let covered = 0;
+    let stepped = false;
     while (covered < dt - 1e-9) {
       this.warp = this.chooseWarp(asked);
-      const h = Math.min(STEP, this.core.kinetics.suggestedStep(0.05, STEP), (dt - covered) / this.warp);
+      let h = Math.min(longest, this.core.kinetics.suggestedStep(0.05, STEP));
+      const left = (dt - covered) / this.warp;
+      if (left < h - 1e-9) {
+        if (this.wholeSteps) break;
+        h = left;
+      }
       this.advance(h);
+      stepped = true;
       covered += h * this.warp;
       if (budgetMs && performance.now() - started > budgetMs) break;
     }
-    this.publish();
+    if (stepped || !this.wholeSteps) this.publish();
     return covered;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // For the plant's own displays
+
+  get layout(): CoreLayout {
+    return this.core.layout;
+  }
+
+  get rods(): Rods {
+    return this.core.rods;
+  }
+
+  /** The core as the displays draw it, as it stands now. */
+  get picture(): CorePicture {
+    if (this.pictured !== this.changes) {
+      this.snapshot.capture(this.core);
+      this.pictured = this.changes;
+    }
+    return this.snapshot;
+  }
+
+  takePicture(): Float32Array {
+    return this.picture.pack();
+  }
+
+  /**
+   * What the displays may ask beyond inputs and actions:
+   *  - pickRod r more: pick rod r alone, or with `more` add it to those picked (or take it out of them)
+   *  - pickRods r1 r2 ...: pick exactly these
+   *  - clearPicked
+   *  - driveSelected d: -1 out, 0 stop, +1 in
+   */
+  command(name: string, args: number[] = []): void {
+    const rods = this.core.rods;
+    const clear = (): void => {
+      for (let r = 0; r < rods.count; r++) {
+        if (rods.selected[r]) rods.drive[r] = 0;
+        rods.selected[r] = 0;
+      }
+    };
+    // a rod joining the picked ones moves as they are moving; one leaving them stops
+    const moving = Math.sign(this.inputs.rodDrive ?? 0);
+    if (name === 'pickRod') {
+      const r = Math.round(args[0] ?? -1);
+      if (r < 0 || r >= rods.count) return;
+      const more = (args[1] ?? 0) > 0;
+      const was = rods.selected[r]!;
+      if (!more) clear();
+      rods.selected[r] = more ? (was ? 0 : 1) : 1;
+      rods.drive[r] = rods.selected[r] ? moving : 0;
+    } else if (name === 'pickRods') {
+      clear();
+      for (const a of args) {
+        const r = Math.round(a);
+        if (r < 0 || r >= rods.count) continue;
+        rods.selected[r] = 1;
+        rods.drive[r] = moving;
+      }
+    } else if (name === 'clearPicked') clear();
+    else if (name === 'driveSelected') rods.driveSelected(Math.sign(args[0] ?? 0));
+    else return;
+    this.changes++;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -205,7 +296,9 @@ export class RbmkSim implements PlantSim {
 
     this.protection.step(h, this, say);
     this.reflect();
+    this.measuredRate += (core.kinetics.rate - this.measuredRate) * Math.min(1, h / PERIOD_LAG);
     this.time += h * this.warp;
+    this.changes++;
   }
 
   /** Whether an input has changed since the last step, with its new value. */
@@ -317,7 +410,8 @@ export class RbmkSim implements PlantSim {
     o.neutronPower = core.fissionPower / CORE.thermalPower;
     o.setpoint = regulators.setpoint;
     o.reactivity = core.reactivityBeta;
-    o.period = Math.min(9999, Math.max(-9999, core.period));
+    // as a period meter gives it: from the rate the power has kept up over the last seconds, and off scale when that is next to nothing
+    o.period = Math.abs(this.measuredRate) < 1 / PERIOD_STEADY ? PERIOD_STEADY : 1 / this.measuredRate;
     o.margin = core.margin;
     o.manualRods = core.manualRodsIn;
     o.rhoRods = core.balance.rods / beta;
@@ -359,6 +453,7 @@ export class RbmkSim implements PlantSim {
       });
     });
     o.steamHeader = steam.headerPressure;
+    o.bypassFlow = steam.units[0].bypassFlow + steam.units[1].bypassFlow;
     o.steamLost = steam.steamLost;
     steam.units.forEach((unit) => {
       const tg = `tg${unit.name}`;
@@ -388,6 +483,7 @@ export class RbmkSim implements PlantSim {
     o.setback = protection.setback;
     protection.trips.forEach((trip) => (o[`trip.${trip.id}`] = trip.tripped ? 2 : trip.present ? 1 : 0));
     o.warp = this.warp;
+    o.lapseHeld = this.asked > 4 && this.warp < 0.5 * this.asked ? 1 : 0;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -410,12 +506,15 @@ export class RbmkSim implements PlantSim {
       feed: this.feed.save(),
       electrical: this.electrical.save(),
       protection: this.protection.save(),
+      // the instruments as they read: some of what they show (flows, loads) is only worked out as a step is taken
+      outputs: this.outputs,
     };
     return pack('rbmk-plant', { ...meta, plant: JSON.stringify(plant) }, sections);
   }
 
   load(buffer: ArrayBuffer): void {
     const { kind, meta, sections } = unpack(buffer);
+    let readings: Record<string, number> | null = null;
     this.events = [];
     this.warp = 1;
     for (const id of Object.keys(this.faults)) this.faults[id] = false;
@@ -443,9 +542,13 @@ export class RbmkSim implements PlantSim {
       this.assist.axialTarget = plant.axialTarget ?? this.assist.axialTarget;
       this.assist.depth = plant.rodDepth ?? this.assist.depth;
       this.assist.usualDepth = plant.usualDepth ?? this.assist.usualDepth;
+      readings = plant.outputs ?? null;
     } else throw new Error(`RBMK: not a saved state: ${kind}`);
     Object.assign(this.previous, this.inputs);
+    this.measuredRate = 0;
+    this.changes++;
     this.publish();
+    if (readings) for (const key of Object.keys(readings)) if (key in this.outputs && key !== 'time') this.outputs[key] = readings[key]!;
   }
 
   /** Set the plant up round a core that is at full power: both loops on three pumps, both turbines on the grid holding pressure, feedwater matching steam. */

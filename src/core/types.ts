@@ -199,6 +199,8 @@ export interface GaugeSpec {
   group: string;
   barLabels?: string[];
   decimals?: number;
+  /** for a readout: the whole text, in place of the number and its unit */
+  format?: (value: number, units: UnitSystem) => string;
   /** what the figure means, shown as a tooltip */
   note?: string;
 }

@@ -763,6 +763,8 @@ p {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  /* lets what lies over the view size itself by the view (cqw, cqh) */
+  container-type: size;
   background: #0e1114;
 }
 .stage {
@@ -2654,4 +2656,413 @@ p {
 }
 .choice-list .slider-control {
   margin-bottom: 11px;
+}
+
+/* ───────────────────────────── plant displays over the view ───────────────────────────── */
+
+/* a plant's own display: tabs of live pictures (built by the plant's view) */
+.plant-hud {
+  width: 408px;
+  max-width: calc(100vw - 24px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(22, 23, 25, 0.97);
+  font-size: 11.5px;
+}
+.plant-hud-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 0 6px;
+  border-bottom: 1px solid var(--border);
+}
+.plant-hud.folded .plant-hud-head {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+.plant-hud-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.plant-hud-tab {
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.plant-hud-tab:hover {
+  color: var(--text);
+}
+.plant-hud-tab.active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.plant-hud.folded .plant-hud-tab.active {
+  border-bottom-color: transparent;
+}
+.plant-hud-fold {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  background: none;
+}
+.plant-hud-fold .icon {
+  transition: transform 0.15s;
+  transform: rotate(180deg);
+}
+.plant-hud.folded .plant-hud-fold .icon {
+  transform: none;
+}
+.plant-hud-body {
+  /* as tall as the view allows (see .viewport), less the strips above and below it */
+  max-height: calc(100cqh - 112px);
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+.plant-hud.folded .plant-hud-body {
+  display: none;
+}
+.hud-pane {
+  display: grid;
+  gap: 8px;
+  padding: 10px 11px 11px;
+}
+.hud-pane .note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.button.small {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+/* core map */
+.coremap {
+  position: relative;
+  justify-self: center;
+  line-height: 0;
+}
+.coremap-canvas {
+  display: block;
+  cursor: crosshair;
+}
+.coremap-tip {
+  position: absolute;
+  z-index: 2;
+  max-width: 230px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: rgba(12, 13, 15, 0.96);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.coremap-fields {
+  justify-self: start;
+}
+.coremap-fields .segment {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+.coremap-scale {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.coremap-ramp {
+  height: 6px;
+  border-radius: 3px;
+}
+.coremap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 11px;
+  color: var(--text-2);
+}
+.coremap-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.coremap-key > i {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid;
+  border-radius: 2px;
+}
+.coremap-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.coremap-picked {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* profile over the core's height */
+.axial-canvas {
+  display: block;
+  justify-self: center;
+}
+
+/* reactivity balance */
+.balance-table {
+  display: grid;
+  grid-template-columns: 108px 1fr 62px;
+  align-items: center;
+  gap: 5px 9px;
+}
+.balance-table.net {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.balance-table.net .balance-label {
+  color: var(--text);
+  font-weight: 600;
+}
+.balance-label {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.balance-track {
+  position: relative;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--track);
+}
+/* the zero in the middle of a track, and the mark of prompt criticality on the fine one */
+.balance-track > b {
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--border-strong);
+}
+.balance-track > b.prompt {
+  left: 91.67%;
+  background: var(--critical);
+}
+.balance-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--serious);
+}
+.balance-bar.negative {
+  background: var(--accent);
+}
+.balance-bar.hot {
+  background: var(--critical);
+}
+.balance-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.balance-figures {
+  display: grid;
+  grid-template-columns: 108px 1fr;
+  gap: 4px 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.balance-figure {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.balance-figure.warn {
+  color: var(--warning);
+}
+.balance-figure.bad {
+  color: var(--critical);
+}
+
+/* plant diagram */
+.mimic-pane {
+  padding: 6px 8px 8px;
+}
+.mimic {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.mimic line,
+.mimic path,
+.mimic polyline {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mimic text {
+  /* a dark edge, so that figures stay readable where they cross a line */
+  paint-order: stroke;
+  stroke: #17181a;
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+}
+/* ...but not on the reactor's own face */
+.mimic text.plain {
+  stroke: none;
+}
+.mimic-label.plain {
+  fill: rgba(255, 255, 255, 0.75);
+}
+.mimic-value {
+  fill: var(--text);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+.mimic-value.big {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.mimic-value.huge {
+  font-size: 15px;
+  font-weight: 700;
+}
+.mimic-label {
+  fill: var(--text-2);
+  font-size: 8px;
+}
+.mimic .mimic-machine,
+.mimic .mimic-vessel,
+.mimic .mimic-pump,
+.mimic .mimic-bus,
+.mimic .mimic-reactor {
+  fill: #1c1d20;
+  stroke: var(--border-strong);
+  stroke-width: 1.2;
+}
+.mimic .mimic-machine.on,
+.mimic .mimic-pump.on,
+.mimic .mimic-bus.on {
+  fill: #12351c;
+  stroke: var(--good);
+}
+.mimic .mimic-machine.coasting,
+.mimic .mimic-pump.coasting,
+.mimic .mimic-bus.coasting {
+  fill: #3a2c0b;
+  stroke: var(--warning);
+}
+.mimic .mimic-bus.dead {
+  fill: #2c1213;
+  stroke: var(--critical);
+}
+.mimic-glyph {
+  fill: var(--text);
+  font-size: 9px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.mimic-glyph.small {
+  font-size: 7px;
+}
+.mimic-glyph.tiny {
+  font-size: 6.5px;
+}
+
+/* strip charts */
+.trends {
+  display: grid;
+  gap: 9px;
+}
+.trend-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.trend-bar-label {
+  color: var(--text-2);
+}
+.trend-bar .segment {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.trend-span {
+  margin-left: auto;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.trend-chart {
+  display: grid;
+  gap: 3px;
+}
+.trend-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 10px;
+}
+.trend-title {
+  color: var(--text);
+  font-weight: 600;
+}
+.trend-pen {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.trend-pen > i {
+  align-self: center;
+  width: 9px;
+  height: 3px;
+  border-radius: 1px;
+}
+.trend-value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.trend-plot {
+  position: relative;
+  line-height: 0;
+}
+.trend-canvas {
+  display: block;
+  width: 100%;
+  height: 62px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: #121315;
+}
+.trend-scale {
+  position: absolute;
+  right: 4px;
+  color: var(--text-2);
+  font-size: 9.5px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.trend-scale.top {
+  top: 4px;
+}
+.trend-scale.bottom {
+  bottom: 4px;
 }

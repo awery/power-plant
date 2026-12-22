@@ -1,4 +1,5 @@
 import type { PlantDefinition } from '../core/types';
+import { rbmk1000 } from './rbmk';
 import { testRig } from './testrig';
 
 /**
@@ -22,6 +23,7 @@ const planned = (id: string, name: string, category: PlantDefinition['category']
 });
 
 export const PLANTS: PlantDefinition[] = [
+  rbmk1000,
   planned('pwr-900', 'Three-loop pressurised water reactor', 'pressurised-water', 'Water under 155 bar carries the heat of the core to steam generators without boiling; a pressuriser holds the pressure, and boron in the water does most of the slow reactivity control.', [
     ['Layout', 'Pressure vessel, three loops, U-tube steam generators, pressuriser, large dry containment'],
     ['To explore', 'Pressuriser and loop behaviour, boron and rods, a stuck-open relief valve read from the wrong instruments (Three Mile Island, 1979)'],

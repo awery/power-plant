@@ -193,11 +193,11 @@ function readout(spec: GaugeSpec): GaugeWidget {
   return {
     el,
     setUnits(units) {
-      setText(unit, unitOf(spec.quantity, units));
+      setText(unit, spec.format ? '' : unitOf(spec.quantity, units));
     },
     update(sim, units) {
       const v = sim.outputs[key] ?? 0;
-      setText(number, formatNumber(v, spec.quantity, units, spec.decimals));
+      setText(number, spec.format ? spec.format(v, units) : formatNumber(v, spec.quantity, units, spec.decimals));
       if (meter) fill.style.width = `${(Math.min(1, Math.max(0, v / spec.max)) * 100).toFixed(1)}%`;
     },
   };
