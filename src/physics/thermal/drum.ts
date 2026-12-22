@@ -47,15 +47,19 @@ export class TwoPhaseVessel {
   private energyRate = 0;
   /** Steam being generated or passing up through the water, kg/s: feeds the swell. */
   private bubbling = 0;
-  private bubbles = 0;
+  /** Volume of steam in transit under the surface, m3 (state: part of a saved vessel). */
+  bubbles = 0;
   private readonly length: number;
 
   constructor(readonly shape: VesselShape) {
     this.length = shape.radius ? shape.volume / (Math.PI * shape.radius * shape.radius) : 0;
   }
 
-  /** Set the contents: saturated at pressure p, with the given fraction of the volume as water. */
-  set(p: number, waterFraction: number): void {
+  /**
+   * Set the contents: saturated at pressure p, with the given fraction of the volume as water;
+   * and, for a vessel in steady boiling, the steam flow passing up through that water, kg/s.
+   */
+  set(p: number, waterFraction: number, steamThrough = 0): void {
     const s = saturationAtP(p, this.sat);
     const vw = this.shape.volume * waterFraction;
     const mw = vw * s.rhof;
@@ -63,7 +67,7 @@ export class TwoPhaseVessel {
     this.mass = mw + ms;
     this.energy = mw * (s.hf - p / s.rhof) + ms * (s.hg - p / s.rhog);
     this.pressure = p;
-    this.bubbles = 0;
+    this.bubbles = (steamThrough * (this.shape.bubbleTime ?? 0)) / s.rhog;
     this.update();
   }
 

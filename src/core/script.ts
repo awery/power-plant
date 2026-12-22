@@ -156,7 +156,8 @@ export async function runChecklistHeadless(sim: PlantSim, list: Checklist, optio
   job.catch(() => {});
   // promises settle between steps, so the script keeps pace with the simulation
   while (!finished && sim.time < end) {
-    sim.step(Math.min(maxDt, dt * Math.max(1, runner.paceWanted)));
+    const pace = Math.max(1, runner.paceWanted);
+    sim.step(Math.min(maxDt, dt * pace), undefined, pace);
     sim.drainEvents();
     options.each?.(sim);
     runner.tick();

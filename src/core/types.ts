@@ -98,9 +98,13 @@ export interface PlantSim {
    * state it may take it in one stride; in the middle of a fast transient it
    * integrates finely and may cover only part of what was asked.
    *
+   * `timeScale` is the rate the bench is running at, for a plant that treats
+   * time-lapse differently from a transient (it may, for instance, hurry only
+   * its slow processes); left out, the plant decides for itself.
+   *
    * @returns the simulated seconds actually covered
    */
-  step(dt: number, budgetMs?: number): number;
+  step(dt: number, budgetMs?: number, timeScale?: number): number;
   /** Take the events produced since the last call. */
   drainEvents(): SimEvent[];
   /** Back to the initial condition the plant was last put in. */

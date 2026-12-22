@@ -35,6 +35,8 @@ export class Regulators {
   readonly zoneError = new Float64Array(12);
   /** True when the regulator in charge has a rod at the end of its travel in the direction it wants to go. */
   atLimit = false;
+  /** Fastest the setpoint moves towards the demand, fraction of full power per second (the protection's run-backs go faster). */
+  rate: number = REGULATION.setpointRate;
 
   private readonly signals = new Float64Array(12);
   private readonly local: number[];
@@ -71,7 +73,7 @@ export class Regulators {
     const rods = core.rods;
     const g = REGULATION;
     // the setpoint follows the demand at the rate the setpoint adjuster allows
-    const most = g.setpointRate * dt;
+    const most = this.rate * dt;
     this.setpoint += Math.min(most, Math.max(-most, this.demand - this.setpoint));
     const relative = core.fissionPower / CORE.thermalPower;
     const rate = core.kinetics.rate; // (dn/dt)/n, 1/s

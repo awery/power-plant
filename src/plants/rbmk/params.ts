@@ -257,8 +257,8 @@ export const OPERATION = {
 /** The automatic regulators. MODEL, in round figures, except where a source is given. */
 export const REGULATION = {
   /** Dead band of the automatic regulator on total power, and of a local regulator on its zone, as fractions of the setpoint. */
-  band: 0.005,
-  localBand: 0.01,
+  band: 0.004,
+  localBand: 0.006,
   /** Error at which a regulator drives its rods at full speed; nearer the setpoint the speed falls in proportion. */
   fullSpeedError: 0.05,
   /** Seconds of the power's rate of change added to the error: a regulator starts earlier when the power is already on its way. */
@@ -272,9 +272,186 @@ export const REGULATION = {
   detectorReach: 0.8,
 };
 
+// ---------------------------------------------------------------------------------------------
+// THE PLANT ROUND THE CORE
+
+/** Main circulation pumps, TsVN-8. DESIGN: U86 A2 2.7 pp. 52-53 unless noted. */
+export const PUMPS = {
+  /** Four in each loop, three running and one in reserve. */
+  perLoop: 4,
+  /** Rated flow, m3/s (8000 m3/h), and head, m of water at 270 C. */
+  flow: 8000 / 3600,
+  head: 200,
+  /** Shaft speed, rad/s: a six-pole motor, 1000 rpm synchronous. */
+  speed: (2 * Math.PI * 1000) / 60,
+  /** Power at the shaft at the rated point, W; the motor is rated 5500 kW. */
+  shaftPower: 4.3e6,
+  /** Least permitted cavitation margin, m. */
+  npsh: 23,
+  /** Density the rating refers to, kg/m3 (water at 270 C). */
+  density: 768,
+  /**
+   * MODEL. Seconds for a pump cut off from its supply to fall to half speed. The inertia figures
+   * found for pump, motor and flywheel (3 741 and 13 150 kg m2) give 10 s and 34 s; the design
+   * counts on the coast-down for 30 to 35 s of useful circulation (U86 A2 2.12.2).
+   */
+  coastHalfTime: 20,
+  /** MODEL. Head at no flow over rated head; torque at no flow over rated torque. Usual for pumps of this shape. */
+  shutoffHead: 1.3,
+  shutoffTorque: 0.45,
+  /** Heights, m (from the level marks of a sister plant): drum water level above the pump, and group headers above the pump. */
+  drumAbovePump: 30,
+  headersAbovePump: 8,
+  /** Pressure at the pump suction at full flow, Pa: 72 kgf/cm2. */
+  suctionPressure: 7.06e6,
+  /** MODEL. Water between drum and pump, and between pump and channel inlets, kg in each loop: sets how long a change of feedwater takes to reach the core (about 20 s). Circuit water 650 m3 in all for a sister plant. */
+  downcomerWater: 45e3,
+  pressureSideWater: 60e3,
+  /** MODEL. Loss coefficient of a stopped pump and of the 750 mm bypass with its check valve, referred to the rated flow: pressure drop at rated flow over rated pump head. */
+  stoppedLoss: 0.25,
+  bypassLoss: 0.08,
+};
+
+/** Drum separators. DESIGN: U86 A2 2.7 p. 51; volume from a sister plant. */
+export const DRUMS = {
+  /** Two for each loop, horizontal: inner radius m, volume of one m3 (31 m long). */
+  perLoop: 2,
+  radius: 1.3,
+  volume: 159,
+  /** The level gauge reads from -1200 mm to +400 mm (I7 Annex I p. 75): its zero is taken 1.2 m above the bottom. */
+  zeroLevel: 1.2,
+  /** MODEL. Seconds a steam bubble spends under the surface: sets how much the level swells with load (about 0.15 m from no load to full). */
+  bubbleTime: 1,
+  /** Emergency protection on low level, m: -600 mm when switched in at low power, -1100 mm always (I7 Annex I pp. 74-75). High level: +300 mm at a sister plant. */
+  lowLevelTrip: -0.6,
+  lowLevelTrip2: -1.1,
+  highLevelTrip: 0.3,
+  /** Emergency protection on high pressure, Pa: 74 kgf/cm2 at a sister plant; not found for 1986. */
+  highPressureTrip: 7.26e6,
+};
+
+/** Steam lines, dump and relief. DESIGN: U86 A2 2.6 p. 35 and 2.10.1.2 pp. 119-120. */
+export const STEAM = {
+  /** Pressure ahead of the turbine stop valves at full load, Pa: 65.9 kgf/cm2 (U86 A2 2.7 p. 50). The difference from the drums is the loss in the steam lines. */
+  turbineInlet: 6.46e6,
+  /** Turbine bypass valves to the condensers (BRU-K): four of 725 t/h, two to each turbine; kg/s each. */
+  bypassCount: 4,
+  bypassFlow: 725 / 3.6,
+  /** Pressure at which the bypass starts to open, Pa: 72.5 kgf/cm2 at a sister plant; and the rise over which it opens fully (MODEL). */
+  bypassOpens: 7.11e6,
+  bypassSpan: 0.2e6,
+  /** Main safety valves, eight of 725 t/h into the pressure suppression pool: opening pressures, Pa, four on each half of the circuit (76, 77, 77, 78 and four at 81 kgf/cm2). */
+  reliefFlow: 725 / 3.6,
+  reliefOpens: [
+    [7.45e6, 7.55e6, 7.94e6, 7.94e6],
+    [7.55e6, 7.65e6, 7.94e6, 7.94e6],
+  ],
+  /** MODEL. A safety valve closes again this far below its opening pressure, Pa. */
+  reliefBlowdown: 0.35e6,
+  /** Turbine tripped on low drum pressure, Pa: 55 kgf/cm2 (I7 Table I-I; reset to 50 on 26 April 1986). */
+  lowPressureTrip: 5.39e6,
+};
+
+/** Turbogenerators: K-500-65/3000 turbines, TVV-500-2 generators. DESIGN: U86 A2 2.7 pp. 49-50. */
+export const TURBINE = {
+  /** Rated output of one, W; speed, rad/s. */
+  power: 500e6,
+  speed: 100 * Math.PI,
+  /** Condenser pressure at rated load, Pa (0.05 kgf/cm2) with cooling water at 18 C. */
+  condenserPressure: 4.9e3,
+  coolingWater: 18,
+  /** MODEL. Governor valve opening at rated load: room above it for 550 MW. */
+  ratedOpening: 0.88,
+  /**
+   * MODEL. Kinetic energy of the rotors at 3000 rpm, J. Fitted to the rundown of 26 April 1986:
+   * carrying four circulation pumps the set slowed enough in 36 s for the total flow to fall by
+   * 10 to 15 % (I7 Annex I p. 65).
+   */
+  kineticEnergy: 2.3e9,
+  /** MODEL. Friction, windage and excitation at full speed, W. */
+  losses: 4e6,
+  /** MODEL. Overspeed trip, fraction of rated speed; and the worst condenser pressure it will run at, Pa. */
+  overspeed: 1.1,
+  /** MODEL: the load limiter lets a machine go this far over its rating and no further, whatever the pressure regulator asks. */
+  overload: 1.08,
+  vacuumTrip: 30e3,
+  /** MODEL. Condenser: cooling water flow kg/s (about 85 000 m3/h for one turbine: 10 C of warming at full load), transfer units, and thermal mass J/K. */
+  coolingFlow: 23.5e3,
+  transferUnits: 1.25,
+  condenserMass: 4e8,
+};
+
+/** Feedwater. DESIGN: U86 A2 2.6 p. 35 and 2.7 pp. 52-53. */
+export const FEEDWATER = {
+  /** Electric feed pumps: five, four running; each 1650 m3/h (m3/s) against 84 kgf/cm2 (Pa), 5000 kW motor. */
+  pumps: 5,
+  pumpFlow: 1650 / 3600,
+  pumpRise: 8.24e6,
+  /** Feedwater temperature, C, and the deaerator pressure that goes with it, Pa. */
+  temperature: 165,
+  deaeratorPressure: 0.70e6,
+  /** MODEL. Deaerators, lumped: volume m3 and the share of it filled with water in normal running. Height of the deaerators above the feed pumps, m (level marks +24 and 0). */
+  deaeratorVolume: 480,
+  deaeratorFill: 0.6,
+  deaeratorHeight: 24,
+  /** MODEL. Main feed valve opening at full power; the start-up valve passes this fraction of what the main valve does. */
+  ratedOpening: 0.7,
+  startupShare: 0.12,
+  /** MODEL. A main feed valve does not answer a change of demand smaller than this fraction of its stroke: why it cannot hold a small flow steadily. */
+  stiction: 0.012,
+  /** MODEL. Most make-up water that can be sent to the deaerators, kg/s. */
+  makeup: 150,
+  /** Emergency protection: feedwater flow less than this fraction of the steam flow, above the power fraction given (U86 P1 p. 7: "by more than a factor of two"). */
+  lowFlowTrip: 0.5,
+  lowFlowAbove: 0.3,
+};
+
+/** Electrical. DESIGN where a source is given; the rest MODEL in round figures. */
+export const ELECTRICAL = {
+  /** Sections of the 6 kV house supply and the generator each normally hangs on. I7 Annex I Table I-I names sections 8RA and 8RB with their pumps. */
+  buses: ['7RA', '7RB', '8RA', '8RB'],
+  /** Main circulation pumps on each section: first digit the loop, second the pump. On 26 April 1986 pumps 13, 23 (8RA) and 14, 24 (8RB) ran from the coasting generator. */
+  pumpBus: { 11: 0, 21: 0, 12: 1, 22: 1, 13: 2, 23: 2, 14: 3, 24: 3 } as Record<number, number>,
+  /** Feed pumps 1 to 5 on the sections. */
+  feedPumpBus: [0, 1, 2, 3, 1],
+  /** MODEL. Other house load on each section, W: condensate and cooling water pumps, everything else. */
+  otherLoad: 6e6,
+  /** MODEL. Below this frequency, Hz, a generator feeding its own sections is taken off them. */
+  minFrequency: 30,
+  /** MODEL. Diesel generators: seconds from the signal to taking load. */
+  dieselStart: 15,
+};
+
+/** Protection settings not given with the equipment above. U86 A2 2.8.4 pp. 67-69. */
+export const PROTECTION = {
+  /** Emergency protection when the power exceeds its setpoint by this fraction of full power. */
+  overpower: 0.1,
+  /** ... and at low power, by this (0.5 % of full power), below the fraction given. */
+  overpowerLow: 0.005,
+  lowRange: 0.05,
+  /** Emergency protection on a period shorter than this, s. */
+  period: 10,
+  /** Power the three run-backs bring the reactor to, and how fast (fraction of full power per second). */
+  setback1: 0.6,
+  setback2: 0.5,
+  setback3: 0.2,
+  setbackRate: 0.02,
+  /** Emergency protection when this many of the running pumps of one loop trip. */
+  pumpsLost: 2,
+};
+
 /** A short digest of every figure in this file: a saved state carries the one it was made with. */
 export function paramsDigest(): string {
   const text = JSON.stringify({ CORE, RODS, FUEL_CHANNEL, CIRCUIT, LAYERS, NEUTRONICS, OPERATION, REGULATION });
+  return fnv(text);
+}
+
+/** The same for the plant round the core: a saved plant state carries both. */
+export function plantDigest(): string {
+  return fnv(JSON.stringify({ PUMPS, DRUMS, STEAM, TURBINE, FEEDWATER, ELECTRICAL, PROTECTION }));
+}
+
+function fnv(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(16).padStart(8, '0');

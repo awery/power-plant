@@ -40,6 +40,12 @@ export const NODE_POWER = CORE.thermalPower / (CORE.fuelChannels * NZ);
 const GRAPHITE_CAPACITY = (CORE.pitch * CORE.pitch - Math.PI * 0.057 * 0.057) * DZ * 1650 * 1700;
 const GRAPHITE_CONDUCTANCE = (NEUTRONICS.graphiteHeat * NODE_POWER) / NEUTRONICS.graphiteRise;
 
+/**
+ * In time-lapse the graphite is not hurried by more than this: it has to stay slow next to the
+ * fuel and the coolant for the picture to stay right. Beyond it, graphite lags as if it were heavier.
+ */
+export const GRAPHITE_WARP = 60;
+
 /** Temperature of everything in the core at zero power and working pressure, C: that of boiling water. */
 export const ZERO_POWER_T = saturationTemperature(CIRCUIT.drumPressure);
 
@@ -209,6 +215,15 @@ export class RbmkCore {
   private readonly sideSaving: number;
   private xenonCoefficient = 0;
   private slowClock = 0;
+  /**
+   * Time-lapse. The slow things (xenon and iodine, decay heat, graphite temperature) run this
+   * many times faster than the clock the rest keeps. While nothing quick is going on, the quick
+   * things simply follow the slow ones, and an hour of xenon can be watched in a minute with
+   * every regulator, valve and pump still working exactly as it does in real time.
+   */
+  warp = 1;
+  /** How far the graphite is, on average, from the temperature that belongs to the power as it is now, K. */
+  graphiteLag = 0;
   private readonly sqrtReference = Math.sqrt(NEUTRONICS.fuelReference + 273.15);
 
   constructor() {
@@ -587,6 +602,7 @@ export class RbmkCore {
    */
   private deliverHeat(dt: number, settled?: Float64Array): void {
     const g = NEUTRONICS.graphiteHeat;
+    let lag = 0;
     for (let f = 0; f < this.fuelCount; f++) {
       const bank = this.banks[this.bankOf[f]!]!;
       const b = this.bankNode[f]!;
@@ -595,13 +611,17 @@ export class RbmkCore {
         const tc = this.coolantT[o + k]!;
         let tg: number;
         if (settled) tg = tc + this.graphiteSource(settled, f, k) / GRAPHITE_CONDUCTANCE;
-        else if (dt > 0) tg = (GRAPHITE_CAPACITY * this.graphiteT[o + k]! + dt * (this.graphiteSource(this.heat, f, k) + GRAPHITE_CONDUCTANCE * tc)) / (GRAPHITE_CAPACITY + dt * GRAPHITE_CONDUCTANCE);
-        else tg = this.graphiteT[o + k]!;
+        else if (dt > 0) {
+          const source = this.graphiteSource(this.heat, f, k);
+          tg = (GRAPHITE_CAPACITY * this.graphiteT[o + k]! + dt * (source + GRAPHITE_CONDUCTANCE * tc)) / (GRAPHITE_CAPACITY + dt * GRAPHITE_CONDUCTANCE);
+          lag += Math.abs(tc + source / GRAPHITE_CONDUCTANCE - tg);
+        } else tg = this.graphiteT[o + k]!;
         this.graphiteT[o + k] = tg;
         bank.direct[b + k] = Math.max(0, GRAPHITE_CONDUCTANCE * (tg - tc));
         bank.power[b + k] = (1 - g) * this.heat[o + k]!;
       }
     }
+    if (dt > 0 && !settled) this.graphiteLag = lag / (this.fuelCount * NZ);
   }
 
   /** Fission rate density and xenon burn-out rate of every fuel node, for the xenon equations. */
@@ -643,6 +663,20 @@ export class RbmkCore {
     return out;
   }
 
+  /** How the power is divided along the height: the share made in the upper half less the share made in the lower half. */
+  axialOffset(): number {
+    let top = 0;
+    let bottom = 0;
+    const half = NZ >> 1;
+    const fission = this.fission;
+    for (let f = 0; f < this.fuelCount; f++) {
+      const o = f * NZ;
+      for (let k = 0; k < half; k++) bottom += fission[o + k]!;
+      for (let k = NZ - half; k < NZ; k++) top += fission[o + k]!;
+    }
+    return top + bottom > 0 ? (top - bottom) / (top + bottom) : 0;
+  }
+
   // -------------------------------------------------------------------------------------------
   // Time stepping
 
@@ -656,12 +690,12 @@ export class RbmkCore {
     this.updateCrossSections();
     this.kinetics.step(dt);
     this.computePower();
-    this.deliverHeat(dt);
+    this.deliverHeat(dt * Math.min(this.warp, GRAPHITE_WARP));
     for (const bank of this.banks) bank.step(dt);
 
     // Xenon and decay heat move slowly: once a second is plenty, and they take the elapsed time in one go.
-    this.slowClock += dt;
-    if (this.slowClock >= 1) {
+    this.slowClock += dt * this.warp;
+    if (this.slowClock >= this.warp) {
       this.xenonRates();
       this.xenon.step(this.slowClock, this.fissionRate, this.burnout);
       this.decay.step(this.slowClock, this.fission);
@@ -1181,6 +1215,12 @@ export class RbmkCore {
    * only as far as needed to find them again at once: the flux shape and the power of each node.
    */
   save(equilibriumDecay = true): ArrayBuffer {
+    const { meta, sections } = this.collect(equilibriumDecay);
+    return pack('rbmk-core', meta, sections);
+  }
+
+  /** What save() packs, for a caller that packs more round it. */
+  collect(equilibriumDecay = true): { meta: Record<string, number | string>; sections: Record<string, ArrayLike<number>> } {
     const losses = new Float64Array(this.fuelCount);
     for (let f = 0; f < this.fuelCount; f++) losses[f] = this.banks[this.bankOf[f]!]!.inletLoss[this.layout.bankIndex[f]!]!;
     const sections: Record<string, ArrayLike<number>> = {
@@ -1210,7 +1250,7 @@ export class RbmkCore {
       pOut0: this.banks[0].pOut,
       pOut1: this.banks[1].pOut,
     };
-    return pack('rbmk-core', meta, sections);
+    return { meta, sections };
   }
 
   /**
@@ -1223,6 +1263,11 @@ export class RbmkCore {
   load(buffer: ArrayBuffer): { k: number; drift: number; sameParams: boolean } {
     const { kind, meta, sections } = unpack(buffer);
     if (kind !== 'rbmk-core') throw new Error(`not a saved RBMK core: ${kind}`);
+    return this.restore(meta, sections);
+  }
+
+  /** What load() does with an unpacked state. */
+  restore(meta: Record<string, number | string>, sections: Record<string, Float32Array>): { k: number; drift: number; sameParams: boolean } {
     const need = (name: string, length: number): Float32Array => {
       const a = sections[name];
       if (!a || a.length !== length) throw new Error(`saved core: section ${name} missing or of the wrong size`);

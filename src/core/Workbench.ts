@@ -469,7 +469,7 @@ export class Workbench {
     this.last = now;
     const inst = this.instance;
     let covered = 0;
-    if (inst && !this.paused && dtReal > 0) covered = inst.sim.step(dtReal * this.timeScale, STEP_BUDGET_MS);
+    if (inst && !this.paused && dtReal > 0) covered = inst.sim.step(dtReal * this.timeScale, STEP_BUDGET_MS, this.timeScale);
     if (dtReal > 0) {
       const k = Math.min(1, dtReal * 4);
       this.rate = this.paused ? 0 : this.rate + (covered / dtReal - this.rate) * k;

@@ -56,6 +56,15 @@ export class TurbineGenerator {
     return (50 * this.speed) / this.spec.speed;
   }
 
+  /** Steam the turbine would take with its valves as they are, kg/s, at a steam pressure and a condenser pressure. */
+  steamFlowAt(pSteam: number, pCondenser: number): number {
+    const s = this.spec;
+    const opening = Math.min(this.valve, 1) * (this.stopValve > 0.02 ? 1 : 0) * Math.min(1, this.stopValve * 5);
+    // choked inlet: flow proportional to upstream pressure; falls away when the back pressure approaches it
+    const ratio = Math.min(1, pCondenser / Math.max(pSteam, 1));
+    return s.flow * opening * (pSteam / s.pressure) * Math.sqrt(Math.max(0, 1 - ratio * ratio));
+  }
+
   /**
    * Advance by dt.
    * @param pSteam steam pressure ahead of the stop valves, Pa (saturated steam)
@@ -65,10 +74,7 @@ export class TurbineGenerator {
    */
   step(dt: number, pSteam: number, pCondenser: number, gridSpeed: number, islandLoad: number): void {
     const s = this.spec;
-    const opening = Math.min(this.valve, 1) * (this.stopValve > 0.02 ? 1 : 0) * Math.min(1, this.stopValve * 5);
-    // choked inlet: flow proportional to upstream pressure; falls away when the back pressure approaches it
-    const ratio = Math.min(1, pCondenser / Math.max(pSteam, 1));
-    this.steamFlow = s.flow * opening * (pSteam / s.pressure) * Math.sqrt(Math.max(0, 1 - ratio * ratio));
+    this.steamFlow = this.steamFlowAt(pSteam, pCondenser);
     const inlet = saturationAtP(pSteam, this.sat);
     const hIn = inlet.hg;
     const hIdeal = isentropicEnthalpy(inlet.sg, pCondenser);
