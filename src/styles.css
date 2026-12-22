@@ -1,0 +1,2657 @@
+/* Power Plant Workbench: one dark theme, tuned to sit round a 3D view. */
+
+:root {
+  --bg: #0f1012;
+  --surface: #191919;
+  --surface-2: #222326;
+  --surface-3: #2c2e32;
+  --track: #2e3035;
+  --border: #303236;
+  --border-strong: #4a4d54;
+  --text: #efefef;
+  --text-2: #9c9c9c;
+  --accent: #338ced;
+  --accent-strong: #5aa6f5;
+  --good: #0aac23;
+  --warning: #fbb315;
+  --serious: #f18a59;
+  --critical: #dc3c3d;
+  /* the four strokes, as used by the stroke display */
+  --intake: #4da3ff;
+  --compression: #9085e9;
+  --power: #ff7a3d;
+  --exhaust: #8a9099;
+  --radius: 6px;
+  --side-width: 320px;
+  --inst-width: 350px;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3c41 transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #3a3c41;
+  border: 2px solid var(--surface);
+  border-radius: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ───────────────────────────── layout ───────────────────────────── */
+
+.app {
+  display: grid;
+  height: 100vh;
+  height: 100dvh;
+  grid-template-columns: var(--side-width) minmax(0, 1fr) var(--inst-width);
+  grid-template-rows: 48px minmax(0, 1fr) auto;
+  grid-template-areas:
+    'top top top'
+    'side view inst'
+    'side dock dock';
+}
+.app.side-hidden {
+  grid-template-columns: 0 minmax(0, 1fr) var(--inst-width);
+}
+.app.inst-hidden {
+  grid-template-columns: var(--side-width) minmax(0, 1fr) 0;
+}
+.app.side-hidden.inst-hidden {
+  grid-template-columns: 0 minmax(0, 1fr) 0;
+}
+.app.side-hidden .side,
+.app.inst-hidden .instruments {
+  display: none;
+}
+
+.topbar {
+  grid-area: top;
+}
+.side {
+  grid-area: side;
+}
+.viewport {
+  grid-area: view;
+}
+.instruments {
+  grid-area: inst;
+}
+.dock {
+  grid-area: dock;
+}
+
+/* ───────────────────────────── buttons ───────────────────────────── */
+
+.button,
+.icon-button,
+.segment,
+.chip,
+.option,
+.selector-option,
+.action-button,
+.tab,
+.engine-button {
+  cursor: pointer;
+  user-select: none;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  white-space: nowrap;
+}
+.button:hover {
+  background: var(--surface-3);
+}
+.button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.button.primary:hover {
+  background: #2a7fdc;
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  flex: none;
+}
+.icon-button:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.icon-button.on {
+  border-color: var(--accent);
+  color: var(--text);
+  background: rgba(51, 140, 237, 0.18);
+}
+.icon-button.flip .icon {
+  transform: scaleX(-1);
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.segment {
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-left: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.segment:first-child {
+  border-left: 0;
+}
+.segment:hover {
+  color: var(--text);
+}
+.segment.on {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.button-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* ───────────────────────────── top bar ───────────────────────────── */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.brand-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  position: relative;
+}
+.brand-mark::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.engine-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  min-width: 0;
+}
+.engine-button:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.engine-button-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.topbar-group.time {
+  margin-left: 8px;
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
+.topbar-spacer {
+  flex: 1;
+}
+.sim-clock {
+  margin-left: 6px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ───────────────────────────── side panel ───────────────────────────── */
+
+.side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+.tab {
+  /* as wide as its word plus an equal share of what is left: equal tabs leave the long words touching */
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0 5px;
+  font-size: 12.5px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+}
+.tab:hover {
+  color: var(--text);
+}
+.tab.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.side-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.panel-section {
+  padding: 14px 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.panel-section:last-child {
+  border-bottom: 0;
+}
+.group-title {
+  margin: 0 0 9px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.note {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.option-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+.option,
+.chip {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text-2);
+  text-align: center;
+}
+.option:hover,
+.chip:hover {
+  color: var(--text);
+  background: var(--surface-3);
+}
+.option.on,
+.chip.on {
+  border-color: var(--accent);
+  background: rgba(51, 140, 237, 0.2);
+  color: var(--text);
+  font-weight: 600;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+
+.panel-section > .slider-control,
+.panel-section > .check,
+.panel-section > .button,
+.panel-section > .check-list {
+  margin-top: 11px;
+}
+.check-list {
+  display: grid;
+  gap: 7px;
+}
+.check-list:empty {
+  display: none;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  cursor: pointer;
+  line-height: 1.3;
+}
+.check input {
+  position: absolute;
+  opacity: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.check-box {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: transparent;
+}
+.check input:checked + .check-box {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.check input:focus-visible + .check-box {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* backdrop picker: a row of colour chips; the chosen one is ringed and named beside the label */
+.backdrop-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 4px 2px 2px;
+}
+.backdrop-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.backdrop-swatch:hover {
+  border-color: var(--text-2);
+}
+.backdrop-swatch.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.backdrop-swatch:focus-visible,
+.backdrop-swatch.custom:focus-within {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+.backdrop-swatch.custom {
+  border-style: dashed;
+}
+.backdrop-swatch.custom.on {
+  border-style: solid;
+}
+.backdrop-swatch.custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* sliders (range inputs) */
+.slider-control {
+  display: grid;
+  gap: 4px;
+}
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.control-label {
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.control-value {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.slider {
+  --fill: 0%;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent) var(--fill), var(--track) var(--fill));
+}
+.slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent) var(--fill), var(--track) var(--fill));
+}
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--text);
+}
+.slider::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--text);
+}
+
+/* procedures */
+.steps {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.step {
+  display: flex;
+  gap: 9px;
+  padding: 6px 7px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  color: var(--text-2);
+}
+.step.has-detail {
+  cursor: pointer;
+}
+.step-marker {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.step-marker .icon {
+  display: none;
+}
+.step.done .step-marker {
+  border-color: var(--good);
+  background: var(--good);
+  color: #fff;
+}
+.step.done .step-marker .icon {
+  display: block;
+}
+.step.done .step-number {
+  display: none;
+}
+.step.current {
+  border-color: var(--accent);
+  background: rgba(51, 140, 237, 0.12);
+  color: var(--text);
+}
+.step.current .step-marker {
+  border-color: var(--accent);
+}
+.step-text {
+  min-width: 0;
+  padding-top: 1px;
+}
+.step-detail {
+  display: none;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.step.open .step-detail {
+  display: block;
+}
+
+.procedure-complete {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  color: var(--text);
+}
+.procedure-complete .icon {
+  color: var(--good);
+}
+
+/* conditions and faults */
+.environment-controls .control-group {
+  display: block;
+}
+.environment-controls .group-title {
+  display: none;
+}
+/* the section is headed "Conditions"; a second group there, such as the radial's propeller pitch, keeps its own title */
+.environment-controls .control-group + .control-group {
+  margin-top: 18px;
+}
+.environment-controls .control-group + .control-group .group-title {
+  display: block;
+}
+.environment-controls .control-stack {
+  display: grid;
+  gap: 12px;
+}
+.faults {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+.fault {
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+.fault.on {
+  border-color: var(--warning);
+  background: rgba(251, 179, 21, 0.08);
+}
+.fault-text,
+.fault-symptoms {
+  margin: 3px 0 0 24px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.fault-symptoms {
+  display: none;
+}
+.fault.on .fault-symptoms {
+  display: block;
+  color: var(--text);
+}
+.fault-symptoms b {
+  font-weight: 600;
+}
+
+/* engine page */
+.engine-name {
+  font-size: 16px;
+  font-weight: 650;
+  margin-bottom: 6px;
+}
+.specs {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 12px;
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+.specs dt {
+  color: var(--text-2);
+}
+.specs dd {
+  margin: 0;
+}
+.engine-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.engine-category {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.engine-card {
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.engine-card.current {
+  border-color: var(--accent);
+}
+.engine-card.planned {
+  background: transparent;
+  border-style: dashed;
+}
+.engine-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.engine-card-name {
+  font-weight: 600;
+}
+.badge {
+  flex: none;
+  padding: 1px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  font-size: 10.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.engine-card.current .badge {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.note.explore b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ───────────────────────────── viewport ───────────────────────────── */
+
+.viewport {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #0e1114;
+}
+.stage {
+  position: absolute;
+  inset: 0;
+  /* its own stacking context, so name tags stay under the overlays */
+  z-index: 0;
+}
+.stage-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+}
+.stage-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.overlay {
+  position: absolute;
+  pointer-events: none;
+}
+.overlay > * {
+  pointer-events: auto;
+}
+
+.part-label,
+.thrust-label {
+  padding: 1px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: rgba(15, 16, 18, 0.8);
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.thrust-label {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* across the top of the view: the engine's own display at the left and the warning lights, which sit
+   in the middle of the view while there is room and move to the right of the display when there is not */
+.top-strip {
+  left: 12px;
+  right: 12px;
+  top: 12px;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
+}
+/* stroke display (built by the engine's view) */
+.hud-slot {
+  justify-self: start;
+}
+.cycle-hud {
+  padding: 9px 11px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(25, 25, 25, 0.88);
+  font-size: 11.5px;
+}
+/* no room for the table and the unfolded chart together: the table makes way (see shared/hudFit.ts) */
+.cycle-hud.hud-tight > .cycle-title,
+.cycle-hud.hud-tight > .cycle-row,
+.cycle-hud.hud-tight > .cycle-legend {
+  display: none;
+}
+.cycle-hud.hud-tight > .loco-meters {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.cycle-title {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.cycle-row {
+  display: grid;
+  grid-template-columns: 12px 112px 82px 54px;
+  align-items: center;
+  gap: 8px;
+  height: 19px;
+}
+.cycle-num {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.cycle-bar {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+.cycle-seg {
+  flex: 1;
+  border-radius: 2px;
+  opacity: 0.3;
+}
+.cycle-seg.intake,
+.cycle-key.intake::before {
+  background: var(--intake);
+}
+.cycle-seg.compression,
+.cycle-key.compression::before {
+  background: var(--compression);
+}
+.cycle-seg.power,
+.cycle-key.power::before {
+  background: var(--power);
+}
+.cycle-seg.exhaust,
+.cycle-key.exhaust::before {
+  background: var(--exhaust);
+}
+.cycle-row[data-stroke='intake'] .cycle-seg.intake,
+.cycle-row[data-stroke='compression'] .cycle-seg.compression,
+.cycle-row[data-stroke='power'] .cycle-seg.power,
+.cycle-row[data-stroke='exhaust'] .cycle-seg.exhaust {
+  opacity: 1;
+}
+.cycle-cursor {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 14px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+  box-shadow: 0 0 0 1px rgba(15, 16, 18, 0.9);
+}
+.cycle-p {
+  text-align: right;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.cycle-legend {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 10.5px;
+}
+.cycle-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cycle-key::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+/* gas path display and compressor map (built by the turbojet's view) */
+.gas-hud {
+  position: relative;
+  width: 302px;
+  /* series colours of the map: categorical slots 1 and 2 for a dark surface */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --grid: #303030;
+  --axis: #474747;
+}
+.gas-row {
+  display: grid;
+  grid-template-columns: 10px 1fr 62px 54px;
+  align-items: center;
+  gap: 8px;
+  height: 19px;
+}
+.gas-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.gas-num {
+  text-align: right;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.gas-row .gas-num:last-child {
+  color: var(--text);
+}
+.gas-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 7px;
+  padding: 7px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.gas-toggle:hover,
+.gas-toggle:focus-visible {
+  color: var(--text);
+  outline: none;
+}
+/* a chevron that points down while the map is open */
+.gas-toggle::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin-left: auto;
+  margin-right: 3px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.gas-toggle[aria-expanded='true']::after {
+  transform: translateY(-2px) rotate(45deg);
+}
+.gas-map {
+  position: relative;
+  margin-top: 6px;
+}
+.map-svg {
+  display: block;
+  border-radius: 4px;
+  outline: none;
+}
+.map-svg:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.map-grid {
+  stroke: var(--grid);
+  stroke-width: 1;
+}
+.map-axis {
+  stroke: var(--axis);
+  stroke-width: 1;
+}
+.map-tick,
+.map-title,
+.map-label {
+  fill: var(--text-2);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.map-label {
+  fill: var(--text);
+}
+.map-speed {
+  fill: none;
+  stroke: #5d6168;
+  stroke-width: 1;
+}
+/* a limit, not a series: dashed, in the secondary text colour */
+.map-surge {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+.map-steady {
+  fill: none;
+  stroke: var(--series-1);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-trail {
+  fill: none;
+  stroke: var(--series-2);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.55;
+}
+.map-point {
+  fill: var(--series-2);
+  stroke: #191919;
+  stroke-width: 2;
+}
+.map-cross {
+  stroke: var(--text-2);
+  stroke-width: 1;
+}
+.map-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.map-key::before {
+  content: '';
+}
+.map-key.steady::before {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--series-1);
+}
+.map-key.now::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--series-2);
+}
+.map-key.speed::before {
+  width: 14px;
+  height: 1px;
+  background: #5d6168;
+}
+.map-tip {
+  position: absolute;
+  top: 30px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: rgba(15, 16, 18, 0.94);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.map-tip-head {
+  margin-bottom: 2px;
+  color: var(--text-2);
+}
+.map-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.map-tip-row i {
+  width: 12px;
+  height: 0;
+  border-top: 2px solid var(--series-1);
+}
+.map-tip-row i.surge {
+  border-top: 2px dashed var(--text-2);
+}
+.map-tip-row b {
+  min-width: 30px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.map-tip-row span {
+  color: var(--text-2);
+}
+
+/* the turbofan's additions to the gas path display: the thrust split and the spool chart (built by its view) */
+.cycle-hud.hud-tight > .gas-table {
+  display: none;
+}
+.fan-split {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+.fan-split-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--grid);
+}
+.fan-split-fan,
+.fan-split-core {
+  flex: 0 0 0;
+  flex-grow: 0;
+  min-width: 0;
+  transition: flex-grow 0.25s ease-out;
+}
+.fan-split-fan {
+  background: var(--series-1);
+}
+/* the fan air turned forward by the reverser: amber, as the reverse-thrust arrow */
+.fan-split-fan.reversed {
+  background: #fbb315;
+}
+.fan-split-core {
+  background: var(--series-2);
+}
+.fan-split-legend {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.fan-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.fan-key::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.fan-key.fan::before {
+  background: var(--series-1);
+}
+.fan-key.core::before {
+  background: var(--series-2);
+}
+.map-mark {
+  fill: var(--text-2);
+}
+.map-key.asked::before {
+  width: 14px;
+  height: 0;
+  border-top: 1.5px dashed var(--text-2);
+}
+
+/* firing order and exhaust pulses (built by the V8's view) */
+.v8-hud {
+  position: relative;
+  /* both panels of the pulse chart show the same thing, exhaust gas, so they share one series colour */
+  --series-2: #e76624;
+  --grid: #303030;
+  --axis: #474747;
+}
+.v8-hud .cycle-row {
+  grid-template-columns: 26px 112px 82px 54px;
+}
+.cycle-bank {
+  margin-left: 4px;
+  font-size: 10px;
+  opacity: 0.75;
+}
+.pulse-line {
+  fill: none;
+  stroke: var(--series-2);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pulse-mark {
+  stroke: var(--text-2);
+  stroke-width: 1;
+}
+.pulse-now {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.pulse-tip {
+  top: 34px;
+}
+.pulse-tip .map-tip-row b {
+  min-width: 54px;
+}
+
+/* cylinders, governor and the last forty seconds (built by the locomotive's view) */
+.loco-hud {
+  position: relative;
+  /* the four panels of the chart are small multiples of one kind of thing, a measured quantity: one series colour */
+  --series-1: #338ced;
+  --grid: #303030;
+  --axis: #474747;
+}
+.loco-hud .cycle-row {
+  grid-template-columns: 20px 132px 58px 50px;
+  height: 15px;
+}
+.loco-hud .cycle-bar {
+  height: 7px;
+}
+/* the radial's nine rows close up where the view is short */
+@media (max-height: 820px) {
+  .radial-hud .cycle-row {
+    height: 15px;
+  }
+  .radial-hud .cycle-bar {
+    height: 7px;
+  }
+  .radial-hud .cycle-title {
+    margin-bottom: 4px;
+  }
+}
+.loco-hud .cycle-cursor {
+  top: -2px;
+  height: 11px;
+}
+.loco-hud .cycle-row.dead .cycle-num,
+.loco-hud .cycle-row.dead .cycle-p {
+  color: var(--warning);
+}
+.loco-meters {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.loco-meter-row {
+  display: grid;
+  grid-template-columns: 62px 1fr 64px;
+  align-items: center;
+  gap: 8px;
+  height: 17px;
+}
+.loco-meter-name {
+  color: var(--text-2);
+}
+.loco-meter {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: #34363a;
+}
+.loco-meter-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: var(--series-1);
+}
+.loco-meter-tick {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 12px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+  box-shadow: 0 0 0 1px rgba(15, 16, 18, 0.9);
+}
+.loco-meter-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.loco-line {
+  fill: none;
+  stroke: var(--series-1);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* a set point or a limit, not a series: dashed, in the secondary text colour */
+.loco-ref {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.loco-key {
+  margin-top: 2px;
+  padding-top: 5px;
+}
+.map-key.limit::before {
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed var(--text-2);
+}
+.loco-tip {
+  top: 20px;
+}
+.loco-tip .map-tip-row b {
+  min-width: 62px;
+}
+
+/* warning lights: only the lit ones show */
+.warnings-slot {
+  min-width: 0;
+}
+.annunciators {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.lamp {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: rgba(25, 25, 25, 0.92);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+.lamp.on {
+  display: inline-flex;
+}
+.lamp.alert {
+  border-color: var(--critical);
+  box-shadow: inset 0 0 0 1px var(--critical);
+}
+.lamp.alert .icon {
+  color: var(--critical);
+}
+.lamp.warn {
+  border-color: var(--warning);
+}
+.lamp.warn .icon {
+  color: var(--warning);
+}
+.lamp.good {
+  border-color: var(--good);
+}
+.lamp.good .icon {
+  color: var(--good);
+}
+.lamp.info .icon {
+  color: var(--accent-strong);
+}
+
+/* part information */
+.tooltip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  padding: 5px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: rgba(25, 25, 25, 0.95);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.1s;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.tooltip.on {
+  opacity: 1;
+}
+.tooltip b {
+  font-weight: 600;
+}
+.tooltip span {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.part-card {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 290px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 12px 13px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: rgba(25, 25, 25, 0.95);
+}
+.part-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.part-system {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.part-name {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.part-text {
+  margin-top: 8px;
+  line-height: 1.55;
+}
+.part-live {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* status, legend, hint */
+.bottom-left {
+  left: 12px;
+  bottom: 12px;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.status-text {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: rgba(25, 25, 25, 0.88);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.status-text.empty {
+  display: none;
+}
+.thermal-legend {
+  width: 250px;
+  padding: 8px 10px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(25, 25, 25, 0.88);
+}
+.legend-title {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.legend-bar {
+  height: 9px;
+  border-radius: 3px;
+}
+.legend-marks {
+  position: relative;
+  height: 17px;
+  margin: 3px 14px 0 8px;
+  font-size: 10.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.legend-bar {
+  margin: 0 14px 0 8px;
+}
+.legend-marks span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.hint {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  max-width: 236px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(25, 25, 25, 0.8);
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: right;
+  pointer-events: none;
+  transition: opacity 0.6s;
+}
+.hint.gone {
+  opacity: 0;
+}
+
+/* messages from the engine */
+.toasts {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  width: min(520px, calc(100% - 40px));
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: rgba(25, 25, 25, 0.96);
+  line-height: 1.45;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: toast-in 0.2s ease-out;
+  transition: opacity 0.25s;
+}
+.toast .icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent-strong);
+}
+.toast.good .icon {
+  color: var(--good);
+}
+.toast.warn {
+  border-color: var(--warning);
+}
+.toast.warn .icon {
+  color: var(--warning);
+}
+.toast.alert {
+  border-color: var(--critical);
+}
+.toast.alert .icon {
+  color: var(--critical);
+}
+.toast.gone {
+  opacity: 0;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* loading */
+.loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(14, 17, 20, 0.86);
+  transition: opacity 0.35s;
+}
+.loading.gone {
+  opacity: 0;
+  pointer-events: none;
+}
+.loading-box {
+  width: 280px;
+  text-align: center;
+}
+.loading-name {
+  font-size: 16px;
+  font-weight: 650;
+}
+.loading-step {
+  margin-top: 4px;
+  color: var(--text-2);
+}
+.loading-bar {
+  height: 3px;
+  margin-top: 14px;
+  border-radius: 2px;
+  background: var(--track);
+  overflow: hidden;
+}
+.loading-bar i {
+  display: block;
+  width: 35%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: loading-slide 1.1s ease-in-out infinite alternate;
+}
+@keyframes loading-slide {
+  from {
+    transform: translateX(-20%);
+  }
+  to {
+    transform: translateX(205%);
+  }
+}
+
+/* ───────────────────────────── instruments ───────────────────────────── */
+
+.instruments {
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+.gauge-group {
+  padding: 12px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+.gauge-group:first-child {
+  border-top: 0;
+}
+.gauge-group.continued {
+  border-top: 0;
+  padding-top: 0;
+}
+.gauge-group-body {
+  display: grid;
+  gap: 8px;
+}
+.gauge {
+  min-width: 0;
+  padding: 7px 8px 8px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px transparent;
+}
+.gauge-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.25;
+}
+.gauge-unit {
+  flex: none;
+}
+.gauge-note {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font-size: 9px;
+  font-style: italic;
+  font-family: Georgia, serif;
+  cursor: help;
+}
+.gauge.is-warning {
+  box-shadow: inset 0 0 0 1px var(--warning);
+}
+.gauge.is-critical {
+  box-shadow: inset 0 0 0 1px var(--critical);
+  background: rgba(220, 60, 61, 0.1);
+}
+
+.dial-svg {
+  display: block;
+  width: 100%;
+  max-width: 150px;
+  margin: 2px auto -6px;
+  overflow: visible;
+}
+.dial.small .dial-svg {
+  margin-bottom: 0;
+}
+.dial.small .dial-svg {
+  max-width: 104px;
+}
+.dial-track,
+.dial-range {
+  fill: none;
+  stroke-width: 5;
+}
+.dial-track {
+  stroke: var(--track);
+  stroke-linecap: round;
+}
+.dial-range.good {
+  stroke: var(--good);
+}
+.dial-range.warning {
+  stroke: var(--warning);
+}
+.dial-range.critical {
+  stroke: var(--critical);
+}
+.dial-redline {
+  stroke: var(--critical);
+  stroke-width: 2.2;
+}
+.dial-ticks line {
+  stroke: #71757d;
+  stroke-width: 1;
+}
+.dial-ticks text {
+  fill: var(--text-2);
+  font-size: 7.5px;
+  text-anchor: middle;
+}
+.dial.small .dial-ticks text {
+  display: none;
+}
+.dial-needle line {
+  stroke: var(--text);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.dial-needle circle {
+  fill: var(--text);
+  stroke: var(--surface-2);
+  stroke-width: 1.5;
+}
+.dial-number {
+  fill: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+  text-anchor: middle;
+  font-variant-numeric: tabular-nums;
+}
+.dial.small .dial-number {
+  font-size: 21px;
+}
+.dial-unit {
+  fill: var(--text-2);
+  font-size: 8.5px;
+  text-anchor: middle;
+}
+.dial.small .dial-unit {
+  font-size: 12.5px;
+}
+
+.bars-plot {
+  display: flex;
+  justify-content: space-around;
+  gap: 4px;
+  height: 104px;
+  margin-top: 8px;
+}
+.bars-scale {
+  position: relative;
+  flex: none;
+  width: 3px;
+  margin-bottom: 30px;
+}
+.bars-band {
+  position: absolute;
+  left: 0;
+  width: 3px;
+  border-radius: 1px;
+}
+.bars-band.good {
+  background: var(--good);
+}
+.bars-band.warning {
+  background: var(--warning);
+}
+.bars-band.critical {
+  background: var(--critical);
+}
+.bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+.bar-track {
+  position: relative;
+  flex: 1;
+  width: 12px;
+  border-radius: 3px;
+  background: var(--track);
+}
+.bar-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 3px 3px 0 0;
+  background: #b9bec7;
+}
+.bar-col.is-warning .bar-fill {
+  background: var(--warning);
+}
+.bar-col.is-critical .bar-fill {
+  background: var(--critical);
+}
+.bar-redline {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  height: 2px;
+  margin-bottom: -1px;
+  background: var(--critical);
+}
+.bar-value {
+  height: 16px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.bar-name {
+  height: 12px;
+  font-size: 10px;
+  line-height: 12px;
+  color: var(--text-2);
+}
+
+.readout-value {
+  margin-top: 2px;
+  white-space: nowrap;
+}
+.readout-number {
+  font-size: 17px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.readout-unit {
+  margin-left: 4px;
+  color: var(--text-2);
+  font-size: 11px;
+}
+.meter {
+  height: 3px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: var(--track);
+  overflow: hidden;
+}
+.meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* ───────────────────────────── controls dock ───────────────────────────── */
+
+.dock {
+  min-width: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  overflow-x: auto;
+  container-type: inline-size;
+}
+.dock-controls {
+  display: flex;
+  justify-content: safe center;
+  width: max-content;
+  min-width: 100%;
+}
+.dock .control-group {
+  padding: 9px 16px 11px;
+  border-left: 1px solid var(--border);
+}
+.dock .control-group:first-child {
+  border-left: 0;
+}
+.dock .control-group-body {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  min-height: 148px;
+}
+.dock .control-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.control {
+  border-radius: var(--radius);
+}
+.control.hinted {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  animation: hint-pulse 1.2s ease-in-out infinite;
+}
+@keyframes hint-pulse {
+  50% {
+    outline-color: rgba(51, 140, 237, 0.35);
+  }
+}
+
+/* toggle switch */
+.toggle {
+  display: grid;
+  gap: 3px;
+  min-width: 96px;
+}
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  justify-self: start;
+}
+.switch-track {
+  position: relative;
+  width: 34px;
+  height: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  transition: background 0.12s;
+}
+.switch-thumb {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform 0.12s;
+}
+.switch.on .switch-track {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.switch.on .switch-thumb {
+  background: #fff;
+  transform: translateX(16px);
+}
+.switch-state {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+/* selector */
+.selector {
+  display: grid;
+  gap: 5px;
+}
+.selector-row {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.selector-option {
+  min-width: 42px;
+  height: 34px;
+  padding: 0 9px;
+  border: 0;
+  border-left: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  touch-action: none;
+}
+.selector-option:first-child {
+  border-left: 0;
+}
+.selector-option:hover {
+  color: var(--text);
+  background: var(--surface-3);
+}
+.selector-option.on {
+  background: var(--accent);
+  color: #fff;
+}
+.selector-option.momentary {
+  border-left-style: dashed;
+}
+
+/* action */
+.action {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.action-button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-weight: 600;
+}
+.action-button:hover {
+  background: var(--surface-3);
+}
+.action-button:active {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: translateY(1px);
+}
+
+/* lever */
+.lever {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  width: 62px;
+  min-height: 148px;
+}
+.lever-end {
+  height: 12px;
+  font-size: 9px;
+  line-height: 12px;
+  letter-spacing: 0.05em;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.lever-track {
+  position: relative;
+  flex: 1;
+  width: 40px;
+  margin: 3px 0;
+  cursor: ns-resize;
+  touch-action: none;
+  border-radius: 6px;
+}
+.lever-track::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  margin-left: -4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: #121315;
+}
+.lever-fill {
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 6px;
+  max-height: calc(100% - 2px);
+  margin-left: -3px;
+  border-radius: 3px;
+  background: var(--border-strong);
+}
+.lever-knob {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 5px;
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.lever-knob::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  top: 7px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.75);
+}
+/* one line each, centred under the lever: a name a little wider than the lever spills evenly to both sides */
+.lever .control-label {
+  margin-top: 2px;
+  color: var(--text);
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-align: center;
+}
+.lever .control-value {
+  color: var(--text-2);
+  /* a value may be given in two lines */
+  white-space: pre;
+  text-align: center;
+}
+
+.dock .slider-control {
+  width: 150px;
+}
+
+/* a narrow dock closes up before it has to scroll */
+@container (max-width: 1120px) {
+  .dock .control-group {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .dock .control-group-body {
+    gap: 10px;
+  }
+  .dock .selector-option {
+    min-width: 36px;
+    padding: 0 7px;
+  }
+  .dock .slider-control {
+    width: 124px;
+  }
+  .dock .toggle {
+    min-width: 88px;
+  }
+}
+
+/* ───────────────────────────── small screens ───────────────────────────── */
+
+@media (max-width: 1280px) {
+  :root {
+    --side-width: 270px;
+    --inst-width: 300px;
+  }
+}
+@media (max-width: 900px) {
+  .brand-name,
+  .sim-clock {
+    display: none;
+  }
+  .app {
+    grid-template-areas:
+      'top top top'
+      'side view inst'
+      'dock dock dock';
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .control.hinted,
+  .loading-bar i,
+  .toast {
+    animation: none;
+  }
+}
+
+/* six units, manoeuvring meters and the indicator card (built by the marine engine's view) */
+.marine-hud {
+  /* as wide as a row of the table, so that the legend wraps under it */
+  width: 318px;
+  /* the card has one series, the loop, and a marker for the present moment */
+  --series-2: #e76624;
+}
+.marine-hud .cycle-row {
+  grid-template-columns: 12px 150px 58px 50px;
+  height: 16px;
+}
+/* each segment is as wide as the part of the turn it stands for */
+.marine-hud .cycle-seg {
+  flex: 1 1 0;
+}
+.cycle-seg.scavenge,
+.cycle-key.scavenge::before {
+  background: var(--intake);
+}
+.cycle-row[data-stroke='scavenge'] .cycle-seg.scavenge {
+  opacity: 1;
+}
+/* starting air is pushing this piston down */
+.marine-hud .cycle-row.air .cycle-seg.power,
+.cycle-key.air::before {
+  background: #e3ecf5;
+}
+.marine-hud .cycle-row.air .cycle-seg.power {
+  opacity: 1;
+}
+.marine-hud .cycle-legend {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+.marine-hud .loco-meter-row {
+  grid-template-columns: 62px 1fr 78px;
+}
+.unit-pick {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.unit-pick-label {
+  margin-right: 4px;
+  color: var(--text-2);
+}
+.unit-btn {
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.unit-btn:hover,
+.unit-btn:focus-visible {
+  border-color: var(--text-2);
+  color: var(--text);
+  outline: none;
+}
+.unit-btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+/* the area inside the loop is the work of one turn */
+.marine-hud .card-loop {
+  fill: rgba(51, 140, 237, 0.14);
+}
+.marine-hud .card-loop.stale {
+  opacity: 0.45;
+}
+.card-mark {
+  fill: var(--surface);
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.card-figures {
+  margin-top: 5px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.marine-hud .map-tip {
+  top: 46px;
+}
+
+/* ── turboprop ── */
+/* limits, gas path table and propeller panel (built by the turboprop's view) */
+.tp-hud > .tp-limits {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.tp-hud > .gas-table {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+/* no room for everything: the limits and the propeller panel stay, the table makes way */
+.tp-hud.hud-tight > .gas-table {
+  display: none;
+}
+/* the limit the fuel control is working against */
+.tp-hud .loco-meter-row.binding .loco-meter-name {
+  color: var(--text);
+  font-weight: 600;
+}
+.tp-hud .loco-meter-row.binding .loco-meter-fill {
+  background: var(--warning);
+}
+.tp-hud .loco-meter-row.over .loco-meter-fill {
+  background: var(--critical);
+}
+.tp-hud .loco-meter-row.over .loco-meter-value {
+  color: var(--critical);
+  font-weight: 600;
+}
+.tp-binding {
+  margin-top: 3px;
+  color: var(--text-2);
+  font-size: 10.5px;
+}
+.tp-scale,
+.tp-blade {
+  display: block;
+  overflow: visible;
+}
+.tp-band {
+  opacity: 0.85;
+}
+.tp-band.reverse {
+  fill: #c0563a;
+}
+.tp-band.beta {
+  fill: #b58a2a;
+}
+.tp-band.flight {
+  fill: #2f6fb5;
+}
+.tp-band.feather {
+  fill: #6b7079;
+}
+.tp-pointer path {
+  fill: var(--text);
+}
+.tp-pointer line {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+.tp-blade-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+.tp-chord path {
+  fill: #c9ced6;
+  stroke: rgba(15, 16, 18, 0.9);
+  stroke-width: 0.6;
+}
+.tp-wind {
+  stroke: var(--series-1);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.tp-wind-head {
+  fill: var(--series-1);
+}
+.tp-axis-head {
+  fill: var(--axis);
+}
+.tp-blade-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.tp-blade-line {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.tp-blade-key {
+  color: var(--text-2);
+  font-size: 10.5px;
+}
+.tp-blade-line.alpha .tp-blade-key::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 0;
+  margin: 0 5px 3px 0;
+  border-top: 1.5px dashed var(--series-1);
+}
+.tp-blade-value {
+  font-variant-numeric: tabular-nums;
+}
+.tp-np {
+  margin-top: 6px;
+}
+.tp-mode {
+  min-height: 15px;
+  margin-top: 3px;
+  color: var(--text-2);
+  font-size: 10.5px;
+}
+/* ── end turboprop ── */
+
+/* ───────────────────────────── plant bench additions ───────────────────────────── */
+
+/* the simulation is running behind the clock that was asked for */
+.sim-lag {
+  margin-left: 4px;
+  color: var(--warning);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sim-lag:not(.on) {
+  display: none;
+}
+
+/* console: one panel of controls at a time, tabs down the left */
+.dock-controls.has-panels {
+  justify-content: flex-start;
+}
+.console-body {
+  display: flex;
+  flex: 1;
+  justify-content: safe center;
+  min-width: 0;
+}
+.console-tabs {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: 2px;
+  padding: 8px 6px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+.console-tab {
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.console-tab:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+.console-tab.on {
+  border-color: var(--accent);
+  background: rgba(51, 140, 237, 0.2);
+  color: var(--text);
+  font-weight: 600;
+}
+/* the next step of a procedure is on another panel */
+.console-tab.hinted:not(.on) {
+  border-color: var(--accent);
+  animation: hint-pulse-border 1.2s ease-in-out infinite;
+}
+@keyframes hint-pulse-border {
+  50% {
+    border-color: rgba(51, 140, 237, 0.3);
+  }
+}
+.dock .console-body > .control-group:first-child {
+  border-left: 0;
+}
+.environment-controls .console-body {
+  display: block;
+}
+
+/* a push-button under a cover */
+.guarded {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+}
+.guard-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 84px;
+  height: 46px;
+  padding: 0 12px;
+  border: 1px solid #7d1f20;
+  border-radius: var(--radius);
+  background: linear-gradient(#e04a4b, #b92c2d);
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.guard-button:active {
+  background: #a32627;
+}
+.guard-cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: repeating-linear-gradient(-45deg, rgba(30, 32, 36, 0.94) 0 9px, rgba(251, 179, 21, 0.9) 9px 18px);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-shadow: 0 0 4px #000, 0 0 4px #000;
+  transform-origin: top;
+  transition:
+    transform 0.16s ease-out,
+    opacity 0.16s;
+}
+.guard-button.open .guard-cover {
+  transform: perspective(160px) rotateX(-82deg);
+  opacity: 0.35;
+}
+.guard-button.open {
+  outline: 2px solid var(--warning);
+  outline-offset: 2px;
+}
+
+/* event log, under the gauges */
+.event-log {
+  border-top: 1px solid var(--border);
+}
+.log-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.log-head .group-title {
+  flex: 1;
+  margin: 0;
+}
+.log-head .icon {
+  color: var(--text-2);
+  transition: transform 0.12s;
+}
+.event-log.open .log-head .icon {
+  transform: rotate(180deg);
+}
+.log-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--critical);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+.log-body {
+  display: none;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 0 12px 12px;
+}
+.event-log.open .log-body {
+  display: block;
+}
+.log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.log-line {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  padding-left: 7px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.log-line time {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.log-line.warn {
+  border-left-color: var(--warning);
+  color: var(--text);
+}
+.log-line.alert {
+  border-left-color: var(--critical);
+  color: var(--text);
+}
+.log-line.good {
+  border-left-color: var(--good);
+}
+
+/* a step of a historical sequence carries its time */
+.step-at {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.step.current .step-at {
+  color: var(--text);
+}
+
+/* scenarios */
+.option-list.chapters {
+  grid-template-columns: 1fr;
+}
+.option.chapter {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 8px;
+  text-align: left;
+}
+.chapter-opens {
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.option.chapter.live {
+  box-shadow: inset 3px 0 0 var(--good);
+}
+.scenario-status {
+  margin-bottom: 8px;
+  color: var(--text);
+}
+.epilogue-heading {
+  margin: 12px 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.epilogue .note {
+  color: var(--text);
+}
+.sources {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.choice-list .chips {
+  margin-bottom: 0;
+}
+.choice-list .slider-control {
+  margin-bottom: 11px;
+}

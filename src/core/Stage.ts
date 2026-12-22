@@ -1,0 +1,353 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+
+/**
+ * The 3D hall the plant stands in: renderer, camera, lights, floor and orbit
+ * controls. Plants add their models to `scene` and never touch the renderer.
+ *
+ * A plant is anything from a test rig a few metres across to a unit two
+ * hundred metres long, so nothing here has a fixed size: the plant states the
+ * radius of its scene and the camera's range, the haze, the shadows and the
+ * floor are all laid out from that (`setExtent`).
+ */
+/** width over height of the window the plants' viewpoints are composed for */
+const DESIGN_ASPECT = 1.6;
+
+/** The backdrop the bench starts with: a dark studio. */
+export const DEFAULT_BACKDROP = '#12161b';
+
+type Rgb = [number, number, number];
+
+function parseHex(hex: string): Rgb {
+  return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+}
+
+/** Blend a colour toward black (`to` = 0) or white (`to` = 255). */
+function toward(c: Rgb, to: number, t: number): Rgb {
+  return [c[0] + (to - c[0]) * t, c[1] + (to - c[1]) * t, c[2] + (to - c[2]) * t];
+}
+
+function css(c: Rgb): string {
+  return `rgb(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])})`;
+}
+
+export class Stage {
+  readonly scene = new THREE.Scene();
+  readonly camera: THREE.PerspectiveCamera;
+  readonly renderer: THREE.WebGLRenderer;
+  readonly labels: CSS2DRenderer;
+  readonly controls: OrbitControls;
+  /** height of the floor below the model's origin */
+  floorY = 0;
+  /** radius of the scene, metres */
+  extent = 2;
+
+  /** base colour of the backdrop, as '#rrggbb' */
+  backdrop = DEFAULT_BACKDROP;
+  /** how light the backdrop is: 0 black, 1 white */
+  lightness = 0;
+  /** a colour that stands out against the backdrop, for arrows and other marks drawn in the scene */
+  readonly ink = new THREE.Color(0xefefef);
+
+  private key: THREE.DirectionalLight;
+  private rim: THREE.DirectionalLight;
+  private fillLight: THREE.DirectionalLight;
+  private hemi: THREE.HemisphereLight;
+  /** half-width of the shadow map's footprint when it was last laid out, metres */
+  private shadowHalf = 0;
+  private floor: THREE.Group;
+  private floorCanvas = document.createElement('canvas');
+  private floorMap: THREE.CanvasTexture | null = null;
+  private backdropCanvas = document.createElement('canvas');
+  private backdropMap: THREE.CanvasTexture | null = null;
+  private fly: { t: number; dur: number; p0: THREE.Vector3; p1: THREE.Vector3; t0: THREE.Vector3; t1: THREE.Vector3 } | null = null;
+  private resizeObserver: ResizeObserver;
+
+  constructor(readonly container: HTMLElement) {
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.localClippingEnabled = true;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.95;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer = renderer;
+    container.appendChild(renderer.domElement);
+    renderer.domElement.classList.add('stage-canvas');
+
+    this.labels = new CSS2DRenderer();
+    this.labels.domElement.classList.add('stage-labels');
+    container.appendChild(this.labels.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(36, 1, 0.02, 80);
+    this.camera.position.set(1.7, 0.75, 2.1);
+
+    this.controls = new OrbitControls(this.camera, renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.zoomSpeed = 0.9;
+    // never look up at the plant from under the floor
+    this.controls.maxPolarAngle = Math.PI * 0.497;
+    this.controls.target.set(0, 0, 0);
+    this.controls.addEventListener('start', () => (this.fly = null));
+
+    // reflections: a neutral studio, so the metal reads as metal
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
+    this.scene.environmentIntensity = 0.42;
+    pmrem.dispose();
+    this.scene.fog = new THREE.Fog(0x0e1114, 9, 26);
+
+    this.hemi = new THREE.HemisphereLight(0xcfe0ff, 0x2a2622, 0.3);
+    this.scene.add(this.hemi);
+    const key = new THREE.DirectionalLight(0xfff2e0, 2.1);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    this.key = key;
+    this.scene.add(key, key.target);
+    this.rim = new THREE.DirectionalLight(0x9fc4ff, 0.7);
+    this.scene.add(this.rim, this.rim.target);
+    this.fillLight = new THREE.DirectionalLight(0xffffff, 0.3);
+    this.scene.add(this.fillLight, this.fillLight.target);
+
+    this.floor = this.makeFloor();
+    this.scene.add(this.floor);
+    this.setBackdrop(DEFAULT_BACKDROP);
+    this.setExtent(2, -1.3);
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.resize();
+  }
+
+  /**
+   * Lay the hall out for a scene of the given radius: how far the camera may
+   * go, where the haze begins, how large the floor is.
+   *
+   * @param extent radius of the scene, metres
+   * @param floorY height of the ground relative to the model's origin, metres
+   */
+  setExtent(extent: number, floorY = 0): void {
+    this.extent = extent;
+    this.floorY = floorY;
+    this.floor.position.y = floorY;
+    this.floor.scale.setScalar(extent * 4);
+    if (this.floorMap) this.floorMap.repeat.setScalar(Math.max(1, Math.round(extent / 8)));
+    this.controls.minDistance = Math.max(0.12, extent * 0.004);
+    this.controls.maxDistance = extent * 4.5;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.near = extent * 4.5;
+    fog.far = extent * 13;
+    this.shadowHalf = 0;
+    this.layOut();
+  }
+
+  /**
+   * The clip planes and the shadow map follow the camera: close to a part
+   * they are tight round it, which is what gives a sharp shadow and a deep
+   * depth buffer at a hand's breadth as well as from across the site.
+   */
+  private layOut(): void {
+    const target = this.controls.target;
+    const dist = this.camera.position.distanceTo(target);
+    const near = Math.max(0.01, Math.min(dist * 0.02, this.extent * 0.05));
+    const far = dist + this.extent * 14;
+    if (Math.abs(near - this.camera.near) > near * 0.05 || Math.abs(far - this.camera.far) > far * 0.05) {
+      this.camera.near = near;
+      this.camera.far = far;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // lights stand off from whatever is being looked at
+    const reach = this.extent * 2.2;
+    this.key.target.position.copy(target);
+    this.key.position.set(target.x + 0.44 * reach, target.y + 0.72 * reach, target.z + 0.54 * reach);
+    this.rim.target.position.copy(target);
+    this.rim.position.set(target.x - 0.72 * reach, target.y + 0.38 * reach, target.z - 0.6 * reach);
+    this.fillLight.target.position.copy(target);
+    this.fillLight.position.set(target.x - 0.44 * reach, target.y - 0.15 * reach, target.z + 0.88 * reach);
+
+    // the shadow map covers what is in view, in a few steps of size so that it does not shimmer with every zoom
+    const want = Math.min(this.extent * 1.15, Math.max(this.extent * 0.03, dist * 0.75));
+    const step = Math.pow(1.5, Math.ceil(Math.log(want) / Math.log(1.5)));
+    const half = Math.min(this.extent * 1.15, step);
+    if (half !== this.shadowHalf) {
+      this.shadowHalf = half;
+      const sc = this.key.shadow.camera;
+      sc.left = -half;
+      sc.right = half;
+      sc.top = half;
+      sc.bottom = -half;
+      sc.near = Math.max(0.1, reach - this.extent * 1.6);
+      sc.far = reach + this.extent * 1.6;
+      sc.updateProjectionMatrix();
+      this.key.shadow.bias = -0.0001 * (half / 2.2);
+      this.key.shadow.normalBias = 0.012 * (half / 2.2);
+      this.key.shadow.needsUpdate = true;
+    }
+  }
+
+  /**
+   * Viewpoints are composed for a wide window. In a narrower viewport the
+   * camera backs away along its line of sight so the same width stays in frame.
+   */
+  private fitted(position: [number, number, number], target: [number, number, number]): THREE.Vector3 {
+    const t = new THREE.Vector3(...target);
+    // only part of the way: a little cropping at the sides beats a small model
+    const back = Math.min(1.6, Math.max(1, Math.pow(DESIGN_ASPECT / this.camera.aspect, 0.55)));
+    return new THREE.Vector3(...position).sub(t).multiplyScalar(back).add(t);
+  }
+
+  /** Move the camera smoothly to a new viewpoint. */
+  flyTo(position: [number, number, number], target: [number, number, number], seconds = 0.9): void {
+    this.fly = {
+      t: 0,
+      dur: seconds,
+      p0: this.camera.position.clone(),
+      p1: this.fitted(position, target),
+      t0: this.controls.target.clone(),
+      t1: new THREE.Vector3(...target),
+    };
+  }
+
+  jumpTo(position: [number, number, number], target: [number, number, number]): void {
+    this.fly = null;
+    this.camera.position.copy(this.fitted(position, target));
+    this.controls.target.set(...target);
+    this.controls.update();
+  }
+
+  render(dt: number): void {
+    if (this.fly) {
+      const f = this.fly;
+      f.t = Math.min(1, f.t + dt / f.dur);
+      const k = f.t * f.t * (3 - 2 * f.t);
+      this.camera.position.lerpVectors(f.p0, f.p1, k);
+      this.controls.target.lerpVectors(f.t0, f.t1, k);
+      if (f.t >= 1) this.fly = null;
+    }
+    this.controls.update();
+    this.layOut();
+    this.renderer.render(this.scene, this.camera);
+    this.labels.render(this.scene, this.camera);
+  }
+
+  private resize(): void {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = `${w}px`;
+    this.renderer.domElement.style.height = `${h}px`;
+    this.labels.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Repaint the hall round one colour: the backdrop, the floor, the haze
+   * in the distance and the light the room throws back on the plant all
+   * follow it, so a pale backdrop also means a brighter, airier scene.
+   */
+  setBackdrop(color: string): void {
+    if (!/^#[0-9a-f]{6}$/i.test(color)) color = DEFAULT_BACKDROP;
+    this.backdrop = color.toLowerCase();
+    const base = parseHex(this.backdrop);
+    const L = (0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2]) / 255;
+    this.lightness = L;
+    this.ink.set(L > 0.5 ? 0x20242a : 0xefefef);
+
+    // backdrop: a soft gradient, a little lighter overhead and darker toward the ground
+    const bc = this.backdropCanvas;
+    bc.width = 16;
+    bc.height = 256;
+    const bg = bc.getContext('2d')!;
+    const grad = bg.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, css(toward(base, 255, 0.04 + 0.3 * L)));
+    grad.addColorStop(0.55, css(base));
+    grad.addColorStop(1, css(toward(base, 0, 0.38 - 0.24 * L)));
+    bg.fillStyle = grad;
+    bg.fillRect(0, 0, 16, 256);
+    if (!this.backdropMap) {
+      this.backdropMap = new THREE.CanvasTexture(bc);
+      this.backdropMap.colorSpace = THREE.SRGBColorSpace;
+      this.scene.background = this.backdropMap;
+    }
+    this.backdropMap.needsUpdate = true;
+
+    // floor: painted in the same colour, with a faint grid that contrasts with it
+    const fc = this.floorCanvas;
+    const size = 1024;
+    fc.width = fc.height = size;
+    const g = fc.getContext('2d')!;
+    g.fillStyle = css(toward(toward(base, 255, 0.04), 0, 0.22 * L));
+    g.fillRect(0, 0, size, size);
+    g.strokeStyle = L > 0.45 ? 'rgba(0,0,0,0.085)' : 'rgba(255,255,255,0.055)';
+    g.lineWidth = 2;
+    const cells = 16;
+    for (let i = 0; i <= cells; i++) {
+      const p = (i / cells) * size;
+      g.beginPath();
+      g.moveTo(p, 0);
+      g.lineTo(p, size);
+      g.moveTo(0, p);
+      g.lineTo(size, p);
+      g.stroke();
+    }
+    if (this.floorMap) this.floorMap.needsUpdate = true;
+
+    // the room: haze of the backdrop colour, and more bounced light the paler it is
+    (this.scene.fog as THREE.Fog).color.set(this.backdrop);
+    this.hemi.intensity = 0.3 + 0.75 * L;
+    this.hemi.groundColor.set(0x2a2622).lerp(new THREE.Color(this.backdrop), 0.85 * L);
+    this.scene.environmentIntensity = 0.42 + 0.22 * L;
+  }
+
+  private makeFloor(): THREE.Group {
+    const group = new THREE.Group();
+    group.position.y = this.floorY;
+
+    // The floor is painted by setBackdrop. Its edge fades to nothing, so it
+    // melts into whatever backdrop is behind it.
+    this.floorCanvas.width = this.floorCanvas.height = 1024;
+    const tex = new THREE.CanvasTexture(this.floorCanvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    this.floorMap = tex;
+
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d')!;
+    const rg = g.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size * 0.5);
+    rg.addColorStop(0, '#ffffff');
+    rg.addColorStop(1, '#000000');
+    g.fillStyle = '#000000';
+    g.fillRect(0, 0, size, size);
+    g.fillStyle = rg;
+    g.fillRect(0, 0, size, size);
+    const fade = new THREE.CanvasTexture(c);
+
+    const floor = new THREE.Mesh(
+      // of unit radius: setExtent scales it to the scene
+      new THREE.CircleGeometry(1, 64),
+      new THREE.MeshStandardMaterial({ map: tex, alphaMap: fade, transparent: true, depthWrite: false, roughness: 0.82, metalness: 0.05, envMapIntensity: 0.35 }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    // scaled with the group, so it stays flat
+    // drawn before every other see-through thing, so they all sit on top of it
+    floor.renderOrder = -10;
+    group.add(floor);
+    return group;
+  }
+
+  dispose(): void {
+    this.resizeObserver.disconnect();
+    this.controls.dispose();
+    this.renderer.dispose();
+  }
+}
