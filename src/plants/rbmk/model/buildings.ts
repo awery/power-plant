@@ -153,10 +153,11 @@ export function buildBuildings(b: Build, plugFloorRadius: number, sets: { front:
   const room = bay.floors[1];
   const lit = b.mat('controlRoom', () => rig.M('paintGrey', 'casing', TEMP.ambient, { color: 0x8f9a8c, emissive: 0x2d3a2c, emissiveIntensity: 0.9 }));
   const desks: THREE.BufferGeometry[] = [boxAt(bay.x0 + 1.0, bay.x0 + 1.5, room, room + 3.4, -11, 11)];
+  // (their ends keep clear of the pumps' planes, where a section through a loop passes: a face lying in a section plane is cut or kept as the rounding falls)
   for (const [z0, z1] of [
-    [-9.5, -3.6],
-    [-2.9, 2.9],
-    [3.6, 9.5],
+    [-9.5, -3.8],
+    [-3.1, 3.1],
+    [3.8, 9.5],
   ] as [number, number][]) {
     desks.push(boxAt(bay.x0 + 5.2, bay.x0 + 6.6, room, room + 1.05, z0, z1));
   }

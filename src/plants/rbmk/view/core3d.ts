@@ -154,7 +154,7 @@ function fieldMaterial(
           gl_FragColor = vec4(mix(uCutColor * mix(0.8, 1.0, stripe), field.rgb, field.a), gl_FragColor.a);
         }`,
       );
-    Cutaway.hardClipShader(shader);
+    Cutaway.sectionShader(shader);
   };
   mat.customProgramCacheKey = () => 'rbmk-field';
   if (kind) {

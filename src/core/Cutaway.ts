@@ -31,6 +31,40 @@ interface Entry {
 
 const FAR = 1e5;
 
+/**
+ * How far in front of its true place a face seen from behind is drawn, as a share of the depth
+ * buffer's whole range (about sixteen of its steps), and the most that may come to, in metres.
+ *
+ * A cut face is the inside of a solid's far faces. Where two solids touch, such a face lies in
+ * the very plane of the other solid's outside: a wall standing on a floor has its underside in
+ * the floor's top. The depth buffer cannot tell the two apart, and gives each pixel to one or
+ * the other as its rounding falls, in patches that change with every move of the camera. The
+ * cut face is the one to show: the line of sight has not left solid material when it reaches
+ * the pair. So the faces seen from behind are moved into their solid, along their own normals,
+ * by what the share comes to at their distance: a few millimetres where the camera looks, more
+ * further off, where the buffer is coarser. Moved that way, and not simply towards the eye, a
+ * face stays behind the faces it shares an edge with, and nothing of it shows at an outline.
+ *
+ * A quarter of this share was enough on the graphics card it was tried on. It is kept small
+ * because a solid thinner than the move would show its cut colour all over: hence the limit
+ * too, for what is far behind a part looked at from a hand's breadth.
+ */
+const CUT_FACE_LEAD = 2e-6;
+const CUT_FACE_LEAD_MAX = 0.01;
+const CUT_FACE_PARS = /* glsl */ `
+uniform float uCutFill;
+`;
+// Which way a face looks is known here only by its normal, which for the flat faces that touch
+// one another is the same thing. The depth buffer's steps are even in 1/z: one of them is worth
+// z squared over the matrix's term (twice the near distance, all but) in metres.
+const CUT_FACE_VERTEX = /* glsl */ `
+if (uCutFill > 0.5 && dot(transformedNormal, mvPosition.xyz) > 0.0) {
+  float cutFaceLead = min(${CUT_FACE_LEAD.toExponential()} * mvPosition.z * mvPosition.z / abs(projectionMatrix[3][2]), ${CUT_FACE_LEAD_MAX.toFixed(4)});
+  mvPosition.xyz -= normalize(transformedNormal) * cutFaceLead;
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
+
 // The planes are given to the fragment shader by three.js; the vertex shader needs them too.
 const HARD_CLIP_PARS = /* glsl */ `
 #if defined(USE_CLIP_DISTANCE) && NUM_CLIPPING_PLANES > 0
@@ -110,18 +144,21 @@ export class Cutaway {
   }
 
   /**
-   * Make a material cut at the planes in the vertex stage where that is possible. To be called
-   * from its onBeforeCompile, after any other changes to the shader; the material must have been
-   * through `prepare` first.
+   * What the shader of a material that can be cut needs beyond its colours: its cut faces win
+   * over whatever lies in their plane (see CUT_FACE_LEAD), and it is cut at the planes in the
+   * vertex stage where that is possible. To be called from the material's onBeforeCompile, after
+   * any other changes to the shader, which must have been given the uniform `uCutFill` (this
+   * object's `fill`); the material must have been through `prepare` first.
    */
-  static hardClipShader(shader: { vertexShader: string; fragmentShader: string }): void {
+  static sectionShader(shader: { vertexShader: string; fragmentShader: string }): void {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <clipping_planes_pars_vertex>', `#include <clipping_planes_pars_vertex>\n${HARD_CLIP_PARS}`)
+      .replace('#include <clipping_planes_pars_vertex>', `#include <clipping_planes_pars_vertex>\n${CUT_FACE_PARS}${HARD_CLIP_PARS}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${CUT_FACE_VERTEX}`)
       .replace('#include <clipping_planes_vertex>', `#include <clipping_planes_vertex>\n${HARD_CLIP_VERTEX}`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>', HARD_CLIP_FRAGMENT);
   }
 
-  /** Mark a material as one whose shader has been through `hardClipShader`. */
+  /** Mark a material as one whose shader has been through `sectionShader`. */
   prepare(material: THREE.Material): void {
     if (!this.hardClip) return;
     (material as THREE.Material & { extensions?: object }).extensions = { clipCullDistance: true };

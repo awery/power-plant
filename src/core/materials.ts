@@ -119,7 +119,7 @@ export class MaterialKit {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform vec3 uCutColor;\nuniform float uCutFill;')
         .replace('#include <opaque_fragment>', HATCH_CHUNK);
-      Cutaway.hardClipShader(shader);
+      Cutaway.sectionShader(shader);
     };
     mat.customProgramCacheKey = () => 'cutfill';
     this.cutaway.prepare(mat);
