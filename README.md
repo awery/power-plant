@@ -2,6 +2,8 @@
 
 A workbench for understanding power plants, in the browser. A plant stands in 3D at its true size; you cut it open, watch the water, the steam and the electricity move through it, read its instruments, and operate it yourself: by hand, by its procedures, or by breaking something and seeing what follows.
 
+**Try it: <https://awery.github.io/power-plant/>**
+
 One plant can be put on the bench so far:
 
 - an **RBMK-1000**, the Soviet graphite-moderated, boiling-water, pressure-tube reactor, as unit 4 of the Chernobyl plant stood in April 1986: 1,661 fuel channels and 211 control rods in a graphite stack twelve metres across, two circulation loops with eight pumps and four drum separators, and two 500 MW turbines.
@@ -16,7 +18,7 @@ Needs Node 20.19 or newer (or 22.12+).
 
 ```sh
 npm install
-npm run dev        # then open the address it prints, usually http://localhost:5173
+npm run dev        # then open the address it prints, usually http://localhost:5183
 ```
 
 Other commands:
@@ -196,7 +198,7 @@ scripts/           calibration reports, and states.build.ts, which makes public/
 
 There are no model files or textures: every part is generated from dimensions in code, which is what lets the section planes cut real solids.
 
-The saved plants carry a digest of `params.ts`. Change a figure there and they are out of date: the app says so when it loads one, a test fails, and `npm run build:states` makes them again.
+The saved plants are the `.bin` files under `public/rbmk/`: a short JSON header, then the numbers of every rod, channel and node at one moment, as the simulation wrote them. They take from minutes to hours of computing to reach, so they are kept in the repository. Each carries a digest of `params.ts`. Change a figure there and they are out of date: the app says so when it loads one, a test fails, and `npm run build:states` makes them again.
 
 ## Adding a plant
 
