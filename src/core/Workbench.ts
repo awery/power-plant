@@ -100,6 +100,7 @@ export class Workbench {
   constructor(container: HTMLElement) {
     this.stage = new Stage(container);
     this.cutaway.useRenderer(this.stage.renderer);
+    this.stage.onResolution = (share) => this.cutaway.setResolution(share);
     // the shadows are drawn first, by shaders that know nothing of clip distances
     this.stage.scene.onBeforeRender = () => this.cutaway.plain();
     this.parts = new PartRegistry(this.cutaway);
@@ -150,6 +151,7 @@ export class Workbench {
     this.stage.setExtent(instance.view.extent, instance.view.floorY ?? 0);
     this.stage.staticShadows = !!instance.view.staticShadows;
     this.stage.shadowsChanged();
+    this.stage.settle();
     this.flows.extent = instance.view.extent;
     this.stage.scene.add(instance.view.root);
     this.cutaway.watch(instance.view.root);

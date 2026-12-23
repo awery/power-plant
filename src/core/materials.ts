@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Cutaway, type CutKind } from './Cutaway';
+import { Cutaway, HATCH_GLSL, type CutKind } from './Cutaway';
 
 /**
  * Material library for plant models.
@@ -61,9 +61,7 @@ export type PresetName = keyof typeof PRESETS;
 const HATCH_CHUNK = /* glsl */ `
   #include <opaque_fragment>
   if (uCutFill > 0.5 && !gl_FrontFacing) {
-    // drawing-office hatching, in screen space
-    float stripe = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 7.0));
-    gl_FragColor = vec4(uCutColor * mix(0.8, 1.0, stripe), gl_FragColor.a);
+    gl_FragColor = vec4(uCutColor * mix(0.8, 1.0, cutHatch()), gl_FragColor.a);
   }
 `;
 
@@ -116,8 +114,9 @@ export class MaterialKit {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uCutColor = cutColor;
       shader.uniforms.uCutFill = fill;
+      shader.uniforms.uCutHatch = this.cutaway.hatch;
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uCutColor;\nuniform float uCutFill;')
+        .replace('#include <common>', `#include <common>\nuniform vec3 uCutColor;\nuniform float uCutFill;\n${HATCH_GLSL}`)
         .replace('#include <opaque_fragment>', HATCH_CHUNK);
       Cutaway.sectionShader(shader);
     };

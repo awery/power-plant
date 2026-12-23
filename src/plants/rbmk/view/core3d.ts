@@ -5,7 +5,7 @@
 // section through the core shows the columns of water under the withdrawn rods.
 
 import * as THREE from 'three';
-import { Cutaway, type CutKind } from '../../../core/Cutaway';
+import { Cutaway, HATCH_GLSL, type CutKind } from '../../../core/Cutaway';
 import { thermalColor, thermalPosition } from '../../../core/thermal';
 import type { PartInfo } from '../../../core/Parts';
 import type { BenchContext, UnitSystem } from '../../../core/types';
@@ -67,7 +67,7 @@ function fieldMaterial(
   const share = (twinOf?.userData.share as { value: number } | undefined) ?? { value: 1 };
   mat.userData.share = share;
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared, { uCutColor: cutColor, uCutFill: ctx.cutaway.fill, uFlat: flat, uShare: share });
+    Object.assign(shader.uniforms, shared, { uCutColor: cutColor, uCutFill: ctx.cutaway.fill, uCutHatch: ctx.cutaway.hatch, uFlat: flat, uShare: share });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aChannel;\nvarying float vChannel;\nvarying vec3 vWorld;')
       .replace(
@@ -93,7 +93,8 @@ function fieldMaterial(
         uniform vec4 uFlat;
         uniform float uShare;
         varying float vChannel;
-        varying vec3 vWorld;`,
+        varying vec3 vWorld;
+        ${HATCH_GLSL}`,
       )
       .replace(
         '#include <clipping_planes_pars_fragment>',
@@ -150,8 +151,7 @@ function fieldMaterial(
         '#include <opaque_fragment>',
         /* glsl */ `#include <opaque_fragment>
         if (cutFace) {
-          float stripe = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 7.0));
-          gl_FragColor = vec4(mix(uCutColor * mix(0.8, 1.0, stripe), field.rgb, field.a), gl_FragColor.a);
+          gl_FragColor = vec4(mix(uCutColor * mix(0.8, 1.0, cutHatch()), field.rgb, field.a), gl_FragColor.a);
         }`,
       );
     Cutaway.sectionShader(shader);
