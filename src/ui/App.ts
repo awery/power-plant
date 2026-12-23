@@ -254,6 +254,9 @@ export class App {
     if (n % 4 === 1) this.controls.sync(sim, bench.units);
     if (n % 8 === 3) {
       toggleClass(this.root, 'plant-lost', !!inst.view.lost?.());
+      // the plant's overlay stands over the top left of the view: the picture moves out from under it
+      const hud = inst.view.hud;
+      bench.stage.setCover(hud ? hud.offsetLeft + hud.offsetWidth : 0, hud ? hud.offsetTop + hud.offsetHeight : 0);
       this.side.sync(sim, bench.units);
       this.topbar.tick(sim);
       this.refreshStatus();

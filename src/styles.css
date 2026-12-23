@@ -1962,6 +1962,12 @@ p {
 .epilogue .note {
   color: var(--text);
 }
+.epilogue .note + .note {
+  margin-top: 7px;
+}
+.sources li + li {
+  margin-top: 4px;
+}
 .sources {
   margin: 0;
   padding-left: 18px;

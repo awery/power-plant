@@ -91,6 +91,10 @@ export class Stage {
   private backdropMap: THREE.CanvasTexture | null = null;
   private fly: { t: number; dur: number; p0: THREE.Vector3; p1: THREE.Vector3; t0: THREE.Vector3; t1: THREE.Vector3 } | null = null;
   private resizeObserver: ResizeObserver;
+  /** How far the picture is moved out from under an overlay, right and down, in pixels: where it is, and where it is going. */
+  private shift = { x: 0, y: 0, toX: 0, toY: 0 };
+  /** How much of a whole the chosen viewpoint shows: 0 for a close look at one thing, 1 for the scene from afar. */
+  private overview = 1;
 
   constructor(readonly container: HTMLElement) {
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -229,8 +233,37 @@ export class Stage {
     return new THREE.Vector3(...position).sub(t).multiplyScalar(back).add(t);
   }
 
+  /**
+   * Say how much of the top left corner of the view an overlay covers, in pixels. When that
+   * is a good part of the view the picture is moved part of the way out from under it: what
+   * the camera looks at then sits off the middle of the view. A scene seen from afar is wide,
+   * and goes down into the strip below the overlay; a close look at one thing goes less far
+   * down and a little to the right.
+   */
+  setCover(width: number, height: number): void {
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    const covers = width > 0.3 * w && height > 0.25 * h;
+    const f = this.overview;
+    this.shift.toX = covers ? Math.round(Math.min(0.08 * (1 - f) * w, 0.2 * width)) : 0;
+    this.shift.toY = covers ? Math.round(Math.min((0.1 + 0.1 * f) * h, 0.4 * height)) : 0;
+  }
+
+  private applyShift(): void {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    if (this.shift.x === 0 && this.shift.y === 0) this.camera.clearViewOffset();
+    else this.camera.setViewOffset(w, h, -this.shift.x, -this.shift.y, w, h);
+  }
+
+  private viewpoint(position: [number, number, number], target: [number, number, number]): void {
+    const far = Math.hypot(position[0] - target[0], position[1] - target[1], position[2] - target[2]) / this.extent;
+    this.overview = Math.min(1, Math.max(0, (far - 0.5) / 0.5));
+  }
+
   /** Move the camera smoothly to a new viewpoint. */
   flyTo(position: [number, number, number], target: [number, number, number], seconds = 0.9): void {
+    this.viewpoint(position, target);
     this.fly = {
       t: 0,
       dur: seconds,
@@ -242,6 +275,7 @@ export class Stage {
   }
 
   jumpTo(position: [number, number, number], target: [number, number, number]): void {
+    this.viewpoint(position, target);
     this.fly = null;
     this.camera.position.copy(this.fitted(position, target));
     this.controls.target.set(...target);
@@ -258,6 +292,13 @@ export class Stage {
       if (f.t >= 1) this.fly = null;
     }
     this.controls.update();
+    const s = this.shift;
+    if (s.x !== s.toX || s.y !== s.toY) {
+      const k = Math.min(1, dt * 6);
+      s.x = Math.abs(s.toX - s.x) < 0.5 ? s.toX : s.x + (s.toX - s.x) * k;
+      s.y = Math.abs(s.toY - s.y) < 0.5 ? s.toY : s.y + (s.toY - s.y) * k;
+      this.applyShift();
+    }
     this.layOut();
     this.pace(dt);
     const shadows = this.renderer.shadowMap;
@@ -325,6 +366,7 @@ export class Stage {
     this.labels.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.applyShift();
   }
 
   /**
