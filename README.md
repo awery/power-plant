@@ -33,7 +33,7 @@ Other commands:
 
 A machine with a real GPU is needed for a smooth view. The simulation runs in a worker of its own, beside the page; it is heavy by the standards of a web page (a flux solve over tens of thousands of nodes, many times a second) and wants a recent desktop processor.
 
-The plant opens at full power. To go straight to something else, say so in the address: `?ic=half-power` for the other state it can open in, `?cut=reactor` for a cutaway (`section`, `reactor`, `plan`, `channel`, `loop`, `drum` or `turbine`), `?tab=scenarios` for a tab of the side panel.
+The plant opens at full power. To go straight to something else, say so in the address: `?ic=half-power` for the other state it can open in, `?cut=reactor` for a cutaway (`section`, `reactor`, `plan`, `channel`, `loop`, `drum` or `turbine`), `?tab=scenarios` for a tab of the side panel, `?dock=0` (or `side`, `inst`, with 0 or 1) for a panel put away or shown.
 
 ## Using the bench
 
@@ -58,6 +58,10 @@ The plant opens at full power. To go straight to something else, say so in the a
 **Run a procedure.** **Procedures** lists them. Each step says why it is there and outlines the control it needs; a procedure can also be left to carry itself out.
 
 **Break it.** **Conditions** has the faults, the grid, the temperature of the cooling water, and the changes made to every RBMK after 1986, each as its own switch.
+
+**Make room.** Three buttons in the top bar show and put away the panels round the view: the settings at the left, the console along the bottom, the instruments at the right.
+
+**On a phone** the view has the screen to itself and the panels open one at a time: as a sheet under the view when the phone is held upright, as a column beside it when it lies on its side. The plant's own display over the view starts folded, and opens at a tap on one of its tabs. One finger turns the view, two move it and zoom; a tap on a part says what it is, a tap on a gauge or a warning light says what it is about, and a tap on the core map gives a channel's figures. The simulation asks a great deal of a phone's processor: when it cannot keep up with the clock, the top bar says what rate it is managing.
 
 Sound starts with your first click on the page. The speaker button mutes it.
 

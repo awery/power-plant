@@ -355,20 +355,22 @@ export class ControlsPanel {
 
   /**
    * Mark the controls a procedure step is about. When the step moves on to
-   * controls that stand on another panel, the console turns to it.
+   * controls that stand on another panel, the console turns to it. True if any
+   * of them is here.
    */
-  highlight(ids: string[]): void {
+  highlight(ids: string[]): boolean {
     for (const w of this.widgets) toggleClass(w.el, 'hinted', ids.includes(w.spec.id));
     const here = ids.filter((id) => this.panelOf.has(id));
     const key = here.join('|');
     for (const [pid, b] of this.tabs) toggleClass(b, 'hinted', here.some((id) => this.panelOf.get(id) === pid));
-    if (key === this.hinted) return;
+    if (key === this.hinted) return here.length > 0;
     this.hinted = key;
-    if (!here.length || here.some((id) => this.panelOf.get(id) === this.panel || this.panelOf.get(id) === undefined)) return;
+    if (!here.length || here.some((id) => this.panelOf.get(id) === this.panel || this.panelOf.get(id) === undefined)) return here.length > 0;
     const next = this.panelOf.get(here[0]);
     if (next) {
       this.showPanel(next, false);
       this.onPanel(next);
     }
+    return true;
   }
 }

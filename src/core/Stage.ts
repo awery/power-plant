@@ -14,6 +14,9 @@ import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
  */
 /** width over height of the window the plants' viewpoints are composed for */
 const DESIGN_ASPECT = 1.6;
+/** The camera's field of view from top to bottom, degrees, in a view at least as wide as it is tall; and the most it opens to in a taller one. */
+const FOV = 36;
+const FOV_TALL = 72;
 
 /** The backdrop the bench starts with: a dark studio. */
 export const DEFAULT_BACKDROP = '#12161b';
@@ -114,7 +117,7 @@ export class Stage {
     this.labels.domElement.classList.add('stage-labels');
     container.appendChild(this.labels.domElement);
 
-    this.camera = new THREE.PerspectiveCamera(36, 1, 0.02, 80);
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.02, 80);
     this.camera.position.set(1.7, 0.75, 2.1);
 
     this.controls = new OrbitControls(this.camera, renderer.domElement);
@@ -228,8 +231,9 @@ export class Stage {
    */
   private fitted(position: [number, number, number], target: [number, number, number]): THREE.Vector3 {
     const t = new THREE.Vector3(...target);
-    // only part of the way: a little cropping at the sides beats a small model
-    const back = Math.min(1.6, Math.max(1, Math.pow(DESIGN_ASPECT / this.camera.aspect, 0.55)));
+    // only part of the way: a little cropping at the sides beats a small model.
+    // (A view taller than wide takes in what a square one does: see resize.)
+    const back = Math.min(1.6, Math.max(1, Math.pow(DESIGN_ASPECT / Math.max(1, this.camera.aspect), 0.55)));
     return new THREE.Vector3(...position).sub(t).multiplyScalar(back).add(t);
   }
 
@@ -365,6 +369,10 @@ export class Stage {
     this.renderer.domElement.style.height = `${h}px`;
     this.labels.setSize(w, h);
     this.camera.aspect = w / h;
+    // A view taller than it is wide (a phone held upright) keeps the width of its field: the camera
+    // opens up and down instead of closing in at the sides, which would leave a strip of the plant.
+    const half = Math.tan((FOV * Math.PI) / 360);
+    this.camera.fov = w >= h ? FOV : Math.min(FOV_TALL, (Math.atan((half * h) / w) * 360) / Math.PI);
     this.camera.updateProjectionMatrix();
     this.applyShift();
   }

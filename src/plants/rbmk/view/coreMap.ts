@@ -5,7 +5,7 @@
 import type { UnitSystem } from '../../../core/types';
 import { formatValue } from '../../../core/units';
 import { CoreMap, HEAT_GRADIENT, heatColor } from '../../../ui/CoreMap';
-import { h, setText } from '../../../ui/dom';
+import { coarsePointer, h, setText } from '../../../ui/dom';
 import { AR, AZ, DETECTOR, FUEL, LAR, RR, USP } from '../layout';
 import { LAYERS } from '../params';
 import type { RbmkPlant } from '../plant';
@@ -98,7 +98,7 @@ export class CoreMapPane {
       drive('In', 1, 'Insert the picked rods'),
       h('button', { class: 'button small', text: 'Clear', title: 'Pick nothing', attrs: { type: 'button' }, on: { click: () => this.clearPicked() } }),
     );
-    this.el = h('div', { class: 'hud-pane coremap-pane' }, fields, this.map.el, scale, legend, actions, h('p', { class: 'note', text: 'A rod is filled as far as it is in. Click a rod to pick it, shift-click to pick several; picked rods move with Out and In.' }));
+    this.el = h('div', { class: 'hud-pane coremap-pane' }, fields, this.map.el, scale, legend, actions, h('p', { class: 'note', text: coarsePointer() ? 'A rod is filled as far as it is in. Tap rods to pick them, and again to let them go; picked rods move with Out and In. Tap a channel for its figures.' : 'A rod is filled as far as it is in. Click a rod to pick it, shift-click to pick several; picked rods move with Out and In.' }));
     this.setField(this.field);
   }
 

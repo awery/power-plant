@@ -373,14 +373,16 @@ export class Workbench {
 
   // ───────────────────────────── display ─────────────────────────────
 
-  setCut(id: string | null, moveCamera = true): void {
+  /** Open the plant along one of its cuts (null: whole), and go to where that is seen from: in a flight, or at once. */
+  setCut(id: string | null, moveCamera = true, atOnce = false): void {
     const view = this.instance?.view;
     if (!view) return;
     const preset = id ? (view.cutPresets.find((p) => p.id === id) ?? null) : null;
     this.applyCut(preset);
     if (moveCamera) {
       const cam = preset?.camera ?? view.cameraHome;
-      this.stage.flyTo(cam.position, cam.target);
+      if (atOnce) this.stage.jumpTo(cam.position, cam.target);
+      else this.stage.flyTo(cam.position, cam.target);
     }
     this.emit('settings', null);
   }
@@ -529,22 +531,28 @@ export class Workbench {
       void this.audio.start();
     });
     el.addEventListener('pointerup', (e) => {
-      const wasClick = this.pointer.down && Math.hypot(e.clientX - this.pointer.downX, e.clientY - this.pointer.downY) < 5;
+      const wasClick = this.pointer.down && Math.hypot(e.clientX - this.pointer.downX, e.clientY - this.pointer.downY) < (e.pointerType === 'mouse' ? 5 : 10);
       this.pointer.down = false;
-      if (wasClick && e.button === 0) this.select(this.hovered && this.hovered.id !== this.selected?.id ? this.hovered : null);
+      if (!wasClick || e.button !== 0) return;
+      // a mouse was over the part before it clicked; a finger was not, and what it tapped is found now
+      const r = el.getBoundingClientRect();
+      const hit = e.pointerType === 'mouse' ? this.hovered : this.partAt(e.clientX - r.left, e.clientY - r.top);
+      this.select(hit && hit.id !== this.selected?.id ? hit : null);
     });
+  }
+
+  /** The part drawn at a point of the view, in CSS pixels from its top left. */
+  private partAt(x: number, y: number): PartInfo | null {
+    const el = this.stage.renderer.domElement;
+    const ndc = new THREE.Vector2((x / el.clientWidth) * 2 - 1, -(y / el.clientHeight) * 2 + 1);
+    return this.parts.pick(ndc, this.stage.camera)?.info ?? null;
   }
 
   private pick(): void {
     const p = this.pointer;
     if (!p.moved || p.down) return;
     p.moved = false;
-    let info: PartInfo | null = null;
-    if (p.inside) {
-      const el = this.stage.renderer.domElement;
-      const ndc = new THREE.Vector2((p.x / el.clientWidth) * 2 - 1, -(p.y / el.clientHeight) * 2 + 1);
-      info = this.parts.pick(ndc, this.stage.camera)?.info ?? null;
-    }
+    const info = p.inside ? this.partAt(p.x, p.y) : null;
     if (info?.id !== this.hovered?.id) {
       this.hovered = info;
       this.parts.highlight(info?.id ?? this.selected?.id ?? null);

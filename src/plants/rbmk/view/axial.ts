@@ -25,8 +25,10 @@ export class AxialPane {
   private readonly span = new Float64Array(4);
 
   constructor(private readonly sim: RbmkPlant) {
+    // its full size where there is the room, and smaller in the same shape where there is not
     this.canvas.style.width = `${W}px`;
-    this.canvas.style.height = `${HEIGHT}px`;
+    this.canvas.style.maxWidth = '100%';
+    this.canvas.style.aspectRatio = `${W} / ${HEIGHT}`;
     const key = (color: string, text: string, title: string, edge = color): HTMLElement => h('span', { class: 'coremap-key', title }, h('i', { style: { background: color, borderColor: edge } }), text);
     const legend = h(
       'div',

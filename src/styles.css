@@ -24,6 +24,7 @@
   --radius: 6px;
   --side-width: 320px;
   --inst-width: 350px;
+  --top-height: 48px;
   color-scheme: dark;
 }
 
@@ -36,16 +37,36 @@ body {
   height: 100%;
   margin: 0;
   overflow: hidden;
+  /* nothing here scrolls as a page: a drag that runs off the end of a panel must not pull the page about */
+  overscroll-behavior: none;
   background: var(--bg);
   color: var(--text);
   font: 13px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   -webkit-font-smoothing: antialiased;
+  /* a phone turned on its side must not enlarge the text by itself */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 button,
 input {
   font: inherit;
   color: inherit;
+}
+/* a second tap on a button is a second press, not a request to zoom in */
+button,
+label,
+input {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+/* a finger moved along a slider moves the slider; moved across it, it scrolls the panel the slider is in */
+input[type='range'] {
+  touch-action: pan-y;
+}
+/* a button that acts for as long as it is held must not lose the finger to a scroll */
+.selector-option.momentary {
+  touch-action: none;
 }
 
 h2,
@@ -84,27 +105,31 @@ p {
 /* ───────────────────────────── layout ───────────────────────────── */
 
 .app {
+  /* the columns either side of the view: a panel that is put away gives its own up */
+  --left: var(--side-width);
+  --right: var(--inst-width);
   display: grid;
   height: 100vh;
   height: 100dvh;
-  grid-template-columns: var(--side-width) minmax(0, 1fr) var(--inst-width);
-  grid-template-rows: 48px minmax(0, 1fr) auto;
+  grid-template-columns: var(--left) minmax(0, 1fr) var(--right);
+  grid-template-rows: var(--top-height) minmax(0, 1fr) auto;
   grid-template-areas:
     'top top top'
     'side view inst'
     'side dock dock';
 }
 .app.side-hidden {
-  grid-template-columns: 0 minmax(0, 1fr) var(--inst-width);
+  --left: 0px;
 }
 .app.inst-hidden {
-  grid-template-columns: var(--side-width) minmax(0, 1fr) 0;
+  --right: 0px;
 }
-.app.side-hidden.inst-hidden {
-  grid-template-columns: 0 minmax(0, 1fr) 0;
+.app.dock-hidden {
+  grid-template-rows: var(--top-height) minmax(0, 1fr) 0;
 }
 .app.side-hidden .side,
-.app.inst-hidden .instruments {
+.app.inst-hidden .instruments,
+.app.dock-hidden .dock {
   display: none;
 }
 
@@ -293,10 +318,18 @@ p {
 .topbar-spacer {
   flex: 1;
 }
-.sim-clock {
+/* the plant's clock: a date where the plant has one, the time of day, and a notice when the clock runs slow */
+.clock {
+  display: flex;
+  align-items: center;
+  gap: 0 0.4em;
   margin-left: 6px;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.clock-date:empty {
+  display: none;
 }
 
 /* ───────────────────────────── side panel ───────────────────────────── */
@@ -1689,10 +1722,6 @@ p {
   }
 }
 @media (max-width: 900px) {
-  .brand-name,
-  .sim-clock {
-    display: none;
-  }
   .app {
     grid-template-areas:
       'top top top'
@@ -1987,7 +2016,8 @@ p {
 /* a plant's own display: tabs of live pictures (built by the plant's view) */
 .plant-hud {
   width: 408px;
-  max-width: calc(100vw - 24px);
+  /* never wider than the view it stands over (see .viewport) */
+  max-width: calc(100cqw - 24px);
   border: 1px solid var(--border);
   border-radius: 8px;
   background: rgba(22, 23, 25, 0.97);
@@ -2055,6 +2085,8 @@ p {
 }
 .hud-pane {
   display: grid;
+  /* as wide as the display, not as its widest picture: in a narrow view the pictures give way */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 10px 11px 11px;
 }
@@ -2073,6 +2105,7 @@ p {
 .coremap {
   position: relative;
   justify-self: center;
+  max-width: 100%;
   line-height: 0;
 }
 .coremap-canvas {
@@ -2134,6 +2167,7 @@ p {
 }
 .coremap-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -2153,7 +2187,7 @@ p {
 /* reactivity balance */
 .balance-table {
   display: grid;
-  grid-template-columns: 108px 1fr 62px;
+  grid-template-columns: 116px 1fr 62px;
   align-items: center;
   gap: 5px 9px;
 }
@@ -2208,7 +2242,7 @@ p {
 }
 .balance-figures {
   display: grid;
-  grid-template-columns: 108px 1fr;
+  grid-template-columns: 116px 1fr;
   gap: 4px 9px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
@@ -2416,4 +2450,326 @@ p {
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+/* ───────────────────────────── the panels round the view ───────────────────────────── */
+
+/* the three buttons of the top bar that show them and put them away */
+.panel-toggle[aria-pressed='true'] {
+  color: var(--text);
+}
+/* the console is away, and the step in hand is about a control that stands on it */
+.app.dock-hidden.console-wanted .toggle-dock {
+  border-color: var(--accent);
+  color: var(--text);
+  animation: hint-pulse-border 1.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app.dock-hidden.console-wanted .toggle-dock {
+    animation: none;
+  }
+}
+/* what the top bar gives up when it is too narrow, and the settings panel takes over (see below) */
+@media (min-width: 900.01px) and (min-height: 540.01px) {
+  .narrow-only {
+    display: none;
+  }
+}
+
+/* ───────────────────────────── fingers ───────────────────────────── */
+
+@media (pointer: coarse), (max-width: 760px), (max-height: 540px) {
+  .icon-button {
+    width: 36px;
+    height: 36px;
+  }
+  .topbar .button,
+  .engine-button {
+    height: 36px;
+  }
+  .segment {
+    height: 34px;
+  }
+  .tab {
+    height: 42px;
+  }
+  .console-tab {
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+  .plant-hud-tab {
+    height: 34px;
+  }
+  .button.small {
+    height: 30px;
+  }
+}
+
+/* ───────────────────────────── a top bar short of room ───────────────────────────── */
+
+@media (max-width: 900px), (max-height: 540px) {
+  .brand,
+  .units-button {
+    display: none;
+  }
+  /* buttons keep their signs and drop their words */
+  .topbar .button .label {
+    display: none;
+  }
+  .topbar .button {
+    aspect-ratio: 1;
+    padding: 0;
+  }
+  .topbar-group.time {
+    margin-left: 2px;
+    padding-left: 8px;
+  }
+  /* date over time, and the notice under them: three lines in the height of a button */
+  .clock {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+    margin-left: 2px;
+    font-size: 10.5px;
+    line-height: 12px;
+  }
+  .sim-lag {
+    margin-left: 0;
+    font-size: 10.5px;
+  }
+  .lag-word {
+    display: none;
+  }
+}
+
+/* ───────────────────────────── small screens: a phone ─────────────────────────────
+   Too narrow (held upright) or too low (on its side) for the view with panels all
+   round it. The panels open one at a time (App.setPanel) and start put away, and
+   the plant's own display starts folded: the view has the screen until something
+   is asked for. */
+
+@media (max-width: 760px), (max-height: 540px) {
+  /* the open panel's button is lit: it is what closes it again */
+  .panel-toggle[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: rgba(51, 140, 237, 0.18);
+  }
+
+  /* the console as a sheet or a column: the names of its panels across the top, its groups one under another */
+  .dock {
+    overflow: hidden auto;
+  }
+  .dock-controls,
+  .dock-controls.has-panels {
+    display: block;
+    width: auto;
+    min-width: 0;
+  }
+  .console-tabs {
+    top: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .console-body {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .dock .control-group,
+  .dock .control-group:first-child {
+    flex: 1 1 auto;
+    padding: 9px 12px 12px;
+    border-left: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .dock .control-group-body {
+    min-height: 0;
+    flex-wrap: wrap;
+  }
+
+  /* over the view: the plant's display, and under it the warning lights */
+  .top-strip {
+    left: 8px;
+    right: 8px;
+    top: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px;
+  }
+  .annunciators {
+    justify-content: flex-start;
+  }
+  .plant-hud {
+    max-width: calc(100cqw - 16px);
+  }
+  .plant-hud-body {
+    max-height: calc(100cqh - 100px);
+  }
+  .bottom-left {
+    left: 8px;
+    bottom: 8px;
+  }
+  /* messages stand above the status line, and only the two newest */
+  .toasts {
+    bottom: 42px;
+    width: calc(100% - 16px);
+  }
+  .toast:nth-last-child(n + 3) {
+    display: none;
+  }
+}
+
+/* held upright: the open panel is a sheet under the view, and the top bar is in two rows */
+@media (max-width: 760px) and (min-height: 540.01px) {
+  .app,
+  .app.dock-hidden {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'top'
+      'view'
+      'sheet';
+  }
+  .side,
+  .instruments,
+  .dock {
+    grid-area: sheet;
+    border: 0;
+    border-top: 1px solid var(--border-strong);
+  }
+  .side,
+  .instruments {
+    height: 50vh;
+    height: 50dvh;
+  }
+  .dock {
+    max-height: 46vh;
+    max-height: 46dvh;
+  }
+
+  /* first row: the panels, the plant and its clock; second row: time, and what acts on the plant */
+  .topbar {
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    padding: 4px 8px;
+  }
+  .topbar-group.time,
+  .topbar-group.actions {
+    display: contents;
+  }
+  .topbar > *,
+  .topbar-group > * {
+    order: 3;
+  }
+  .toggle-side,
+  .engine-button,
+  .clock,
+  .sound-toggle,
+  .toggle-dock,
+  .toggle-inst {
+    order: 1;
+  }
+  /* the line break between the two */
+  .topbar-spacer {
+    order: 2;
+    flex: 0 0 100%;
+    height: 0;
+  }
+  /* takes what the row has left, up to its own width, and never pushes a button onto the next row */
+  .engine-button {
+    flex: 1 1 0;
+    max-width: max-content;
+  }
+  .clock {
+    margin-left: auto;
+    min-height: 36px;
+    justify-content: center;
+  }
+  .topbar .segmented {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .topbar .segment {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 2px;
+    font-size: 12px;
+  }
+
+  /* what a part is: across the bottom of the view, in place of the status line */
+  .part-card {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    max-height: min(60%, 280px);
+  }
+  .part-card:not([hidden]) ~ .bottom-left,
+  .part-card:not([hidden]) ~ .hint {
+    visibility: hidden;
+  }
+  .hint {
+    left: 8px;
+    right: 8px;
+    bottom: 42px;
+    max-width: none;
+    text-align: center;
+  }
+}
+
+/* on its side: the open panel is a column beside the view; the console stands where the instruments do */
+@media (max-height: 540px) {
+  :root {
+    --top-height: 44px;
+    --side-width: min(300px, 76vw);
+    --inst-width: min(320px, 76vw);
+  }
+  .app,
+  .app.dock-hidden {
+    grid-template-rows: var(--top-height) minmax(0, 1fr);
+    grid-template-areas:
+      'top top top'
+      'side view inst';
+  }
+  /* the right-hand column is given up only when instruments and console are both away */
+  .app.inst-hidden {
+    --right: var(--inst-width);
+  }
+  .app.inst-hidden.dock-hidden {
+    --right: 0px;
+  }
+  .dock {
+    grid-area: inst;
+    border-top: 0;
+    border-left: 1px solid var(--border);
+  }
+  .topbar {
+    gap: 6px;
+    padding: 0 8px;
+    /* a screen narrower than any phone on its side: the bar can be pushed along */
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .topbar .segment {
+    padding: 0 6px;
+  }
+  /* the console's panels named in two rows, not three */
+  .console-tab {
+    padding: 6px 7px;
+  }
+  /* clear of the plant's folded display */
+  .part-card {
+    top: 54px;
+    right: 8px;
+    width: min(290px, calc(100% - 16px));
+    max-height: calc(100% - 62px);
+  }
+}
+@media (max-height: 540px) and (max-width: 740px) {
+  .engine-button {
+    display: none;
+  }
 }

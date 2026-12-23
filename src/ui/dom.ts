@@ -73,5 +73,21 @@ export const ICONS = {
   good: 'M12 3a9 9 0 100 18 9 9 0 000-18zM8 12.5l3 3 5-6',
   camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 100-7 3.5 3.5 0 000 7z',
   panel: 'M4 5h16v14H4zM9 5v14',
+  panelBottom: 'M4 5h16v14H4zM4 14h16',
   plus: 'M12 5v14M5 12h14',
 };
+
+/**
+ * A phone, held either way: too narrow or too low for the view with panels all
+ * round it. There the panels open one at a time (see styles.css, "small screens").
+ */
+export const SMALL_SCREEN = '(max-width: 760px), (max-height: 540px)';
+
+export function smallScreen(): boolean {
+  return typeof matchMedia === 'function' && matchMedia(SMALL_SCREEN).matches;
+}
+
+/** A finger, not a mouse: nothing hovers, and what is shown on hovering has to come on a tap. */
+export function coarsePointer(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+}

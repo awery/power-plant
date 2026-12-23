@@ -1,7 +1,7 @@
 // The overlay on the view: the reactor's own displays, one to a tab.
 
 import type { FrameInfo, UnitSystem } from '../../../core/types';
-import { h, icon, ICONS } from '../../../ui/dom';
+import { h, icon, ICONS, smallScreen } from '../../../ui/dom';
 import { Trends } from '../../../ui/Trends';
 import type { RbmkPlant } from '../plant';
 import { AxialPane } from './axial';
@@ -56,6 +56,8 @@ export class RbmkHud {
     const fold = h('button', { class: 'icon-button plant-hud-fold', title: 'Fold the display away', attrs: { type: 'button', 'aria-label': 'Fold the display away' }, on: { click: () => this.setOpen(!this.open) } }, icon(ICONS.chevron, 14));
     this.el = h('div', { class: 'plant-hud' }, h('div', { class: 'plant-hud-head' }, strip, fold), this.body);
     this.show(this.current);
+    // on a phone it would hide most of the plant: there it waits folded until one of its tabs is asked for
+    if (smallScreen()) this.setOpen(false);
   }
 
   private show(tab: Tab): void {

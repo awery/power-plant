@@ -12,10 +12,12 @@ const SPEEDS: { scale: number; label: string; title: string }[] = [
   { scale: 600, label: '600×', title: 'Ten minutes every second: for the slow things, which in a reactor take hours' },
 ];
 
+/** The panels round the view: settings at the left, instruments at the right, the console along the bottom. */
+export type PanelId = 'side' | 'inst' | 'dock';
+
 export interface TopBarActions {
   openPlants(): void;
-  toggleSide(): void;
-  toggleInstruments(): void;
+  togglePanel(id: PanelId): void;
   toggleSound(): void;
   toggleUnits(): void;
 }
@@ -35,12 +37,15 @@ export class TopBar {
   private pause = h('button', { class: 'icon-button', attrs: { type: 'button' } });
   private step = h('button', { class: 'icon-button', title: 'Advance by a moment (.)', attrs: { type: 'button', 'aria-label': 'Step' } }, icon(ICONS.step));
   private speedButtons = new Map<number, HTMLButtonElement>();
-  private time = h('span', { class: 'sim-clock', title: 'The plant clock' });
-  private lag = h('span', { class: 'sim-lag' });
+  private date = h('span', { class: 'clock-date' });
+  private time = h('span', { class: 'clock-time' });
+  private lagRate = h('span');
+  private lag = h('span', { class: 'sim-lag' }, h('span', { class: 'lag-word', text: 'running ' }), this.lagRate);
+  private panelButtons: Record<PanelId, HTMLButtonElement>;
   private quick = h('button', { class: 'button primary quick', attrs: { type: 'button' } });
   private quickLabel = '';
-  private units = h('button', { class: 'button', title: 'Switch between metric and US customary units', attrs: { type: 'button' } });
-  private sound = h('button', { class: 'icon-button', attrs: { type: 'button' } });
+  private units = h('button', { class: 'button units-button', title: 'Switch between metric and US customary units', attrs: { type: 'button' } });
+  private sound = h('button', { class: 'icon-button sound-toggle', attrs: { type: 'button' } });
   private soundState = '';
 
   constructor(
@@ -58,18 +63,26 @@ export class TopBar {
     this.quick.addEventListener('click', () => this.runQuick());
     this.units.addEventListener('click', () => actions.toggleUnits());
     this.sound.addEventListener('click', () => actions.toggleSound());
-    const reset = h('button', { class: 'button', title: 'Back to the state the plant was last put in', attrs: { type: 'button' }, on: { click: () => bench.reset() } }, icon(ICONS.reset, 14), h('span', { text: 'Reset' }));
+    const reset = h('button', { class: 'button', title: 'Back to the state the plant was last put in', attrs: { type: 'button', 'aria-label': 'Reset' }, on: { click: () => bench.reset() } }, icon(ICONS.reset, 14), h('span', { class: 'label', text: 'Reset' }));
+    const toggle = (id: PanelId, cls: string, path: string, title: string, label: string) =>
+      h('button', { class: `icon-button panel-toggle ${cls}`, title, attrs: { type: 'button', 'aria-label': label, 'aria-pressed': 'true' }, on: { click: () => actions.togglePanel(id) } }, icon(path));
+    this.panelButtons = {
+      side: toggle('side', 'toggle-side', ICONS.panel, 'Show or hide the settings panel', 'Settings panel'),
+      dock: toggle('dock', 'toggle-dock', ICONS.panelBottom, 'Show or hide the console', 'Console'),
+      inst: toggle('inst', 'toggle-inst flip', ICONS.panel, 'Show or hide the instruments', 'Instrument panel'),
+    };
 
     this.el = h(
       'header',
       { class: 'topbar' },
-      h('button', { class: 'icon-button', title: 'Show or hide the settings panel', attrs: { type: 'button', 'aria-label': 'Settings panel' }, on: { click: () => actions.toggleSide() } }, icon(ICONS.panel)),
+      this.panelButtons.side,
       h('div', { class: 'brand' }, h('span', { class: 'brand-mark', attrs: { 'aria-hidden': 'true' } }), h('span', { class: 'brand-name', text: 'Power Plant Workbench' })),
       h('button', { class: 'engine-button', title: 'About this plant, and the other plants', attrs: { type: 'button' }, on: { click: () => actions.openPlants() } }, this.plantName, icon(ICONS.chevron, 14)),
-      h('div', { class: 'topbar-group time' }, this.pause, this.step, speeds, this.time, this.lag),
+      h('div', { class: 'topbar-group time' }, this.pause, this.step, speeds, h('div', { class: 'clock', title: 'The plant clock' }, this.date, this.time, this.lag)),
       h('div', { class: 'topbar-spacer' }),
-      h('div', { class: 'topbar-group' }, this.quick, reset, this.units, this.sound),
-      h('button', { class: 'icon-button flip', title: 'Show or hide the instruments', attrs: { type: 'button', 'aria-label': 'Instrument panel' }, on: { click: () => actions.toggleInstruments() } }, icon(ICONS.panel)),
+      h('div', { class: 'topbar-group actions' }, this.quick, reset, this.units, this.sound),
+      this.panelButtons.dock,
+      this.panelButtons.inst,
     );
     this.refresh();
   }
@@ -93,6 +106,11 @@ export class TopBar {
     this.refreshSound();
   }
 
+  /** Which of the panels round the view are showing. */
+  setPanels(open: Record<PanelId, boolean>): void {
+    for (const id of Object.keys(open) as PanelId[]) this.panelButtons[id].setAttribute('aria-pressed', String(open[id]));
+  }
+
   refreshSound(): void {
     const bus = this.bench.audio;
     const state = !bus.wanted ? 'off' : bus.audible ? 'on' : 'waiting';
@@ -107,10 +125,14 @@ export class TopBar {
   /** Called a few times a second. */
   tick(sim: PlantSim): void {
     const bench = this.bench;
-    setText(this.time, formatClock(sim.time, sim.epoch));
+    // a date, where the plant has one, and the time of day: a narrow bar puts one above the other
+    const clock = formatClock(sim.time, sim.epoch);
+    const cut = sim.epoch === undefined ? -1 : clock.lastIndexOf(' ');
+    setText(this.date, clock.slice(0, Math.max(0, cut)));
+    setText(this.time, clock.slice(cut + 1));
     // the simulation is not keeping up with the clock that was asked for: say what it manages
     const behind = !bench.paused && bench.rate < bench.timeScale * 0.8;
-    setText(this.lag, behind ? `running at ${rateText(bench.rate)}` : '');
+    setText(this.lagRate, behind ? `at ${rateText(bench.rate)}` : '');
     this.lag.title = behind ? 'Something fast is happening in the plant, and it is being followed step by step: the clock runs slower than asked until it is over.' : '';
     toggleClass(this.lag, 'on', behind);
     const quick = bench.definition?.quick;
@@ -120,7 +142,8 @@ export class TopBar {
     const label = bench.script.checklist ? 'Stop procedure' : quick.stop && quick.running(sim) ? stopLabel : startLabel;
     if (label !== this.quickLabel) {
       this.quickLabel = label;
-      this.quick.replaceChildren(icon(label === startLabel ? ICONS.play : ICONS.stop, 14), h('span', { text: label }));
+      this.quick.replaceChildren(icon(label === startLabel ? ICONS.play : ICONS.stop, 14), h('span', { class: 'label', text: label }));
+      this.quick.setAttribute('aria-label', label);
       this.quick.title = label === startLabel ? 'Run the whole start procedure automatically' : label === stopLabel ? 'Run the shutdown procedure automatically' : 'Stop the automatic procedure and take over';
       toggleClass(this.quick, 'primary', label === startLabel);
     }

@@ -156,6 +156,7 @@ export class SidePanel {
   private ghostValue = h('span', { class: 'control-value' });
   private thermal: Check;
   private labels: Check;
+  private usUnits: Check;
   private flowChecks = new Map<string, Check>();
   private optionChecks: { get: () => boolean; check: Check }[] = [];
   private choiceRows: { get: () => string; buttons: Map<string, HTMLButtonElement> }[] = [];
@@ -217,6 +218,9 @@ export class SidePanel {
     this.internals = check('Cut through the internals too', 'Section what stands inside the casings along with them.', (on) => bench.setCutInternals(on));
     this.thermal = check('Temperature colours', 'Colour every part by its temperature instead of its material.', (on) => bench.setThermal(on));
     this.labels = check('Part names', 'Label the main parts in the view.', (on) => bench.setLabels(on));
+    // the top bar's units button, for a bar too narrow to hold it (styles.css shows the one or the other)
+    this.usUnits = check('US customary units', 'Show figures in US customary units instead of metric ones.', (on) => bench.setUnits(on ? 'imperial' : 'metric'));
+    this.usUnits.el.classList.add('narrow-only');
     this.cutSlider.addEventListener('input', () => {
       bench.setCutOffset(Number(this.cutSlider.value));
       this.syncCutSlider();
@@ -262,7 +266,7 @@ export class SidePanel {
         h('button', { class: 'button', attrs: { type: 'button' }, on: { click: () => bench.resetCamera() } }, icon(ICONS.camera, 14), h('span', { text: 'Reset the camera' })),
       ),
       section('Flows', this.flowList, xray.el),
-      section('Display', this.choiceList, backdrop, this.thermal.el, this.labels.el, this.optionList),
+      section('Display', this.choiceList, backdrop, this.thermal.el, this.labels.el, this.optionList, this.usUnits.el),
     );
 
     // ── procedures ──
@@ -480,6 +484,7 @@ export class SidePanel {
     this.syncGhost();
     this.thermal.input.checked = bench.thermal;
     this.labels.input.checked = bench.labels;
+    this.usUnits.input.checked = bench.units === 'imperial';
     const named = BACKDROPS.find((b) => b.color === bench.backdrop);
     for (const [color, b] of this.backdropButtons) {
       const on = color === bench.backdrop;

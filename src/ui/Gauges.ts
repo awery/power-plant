@@ -228,6 +228,11 @@ export class GaugesPanel {
   private widgets: GaugeWidget[] = [];
   private lamps: Lamp[] = [];
   private units: UnitSystem | null = null;
+  /**
+   * Called with what a gauge or a warning light is about when it is clicked: a mouse
+   * reads that by hovering, a finger cannot.
+   */
+  onNote: (text: string) => void = () => {};
 
   build(def: PlantDefinition): void {
     this.el.replaceChildren();
@@ -238,6 +243,7 @@ export class GaugesPanel {
     this.warnings.replaceChildren();
     for (const spec of def.annunciators ?? []) {
       const el = h('div', { class: `lamp ${spec.level}`, title: spec.hint }, icon(LEVEL_ICON[spec.level], 13), h('span', { text: spec.label }));
+      if (spec.hint) el.addEventListener('click', () => this.onNote(`${spec.label}: ${spec.hint}`));
       this.lamps.push({ spec, el, on: false });
       this.warnings.append(el);
     }
@@ -248,6 +254,7 @@ export class GaugesPanel {
       const body = h('div', { class: 'gauge-group-body', style: { gridTemplateColumns: `repeat(${group.columns ?? 2}, minmax(0, 1fr))` } });
       for (const spec of specs) {
         const w = makeGauge(spec);
+        if (spec.note) w.el.addEventListener('click', () => this.onNote(`${spec.label}: ${spec.note}`));
         this.widgets.push(w);
         body.append(w.el);
       }

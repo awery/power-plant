@@ -64,18 +64,26 @@ export class CoreMap {
     for (let i = 0; i < this.count; i++) this.cellAt[spec.x[i]! + spec.y[i]! * spec.nx] = i;
     this.size = spec.width / spec.nx;
     const height = this.size * spec.ny;
+    // its full size where there is the room, and smaller in the same shape where there is not
     this.canvas.style.width = `${spec.width}px`;
-    this.canvas.style.height = `${height}px`;
+    this.canvas.style.maxWidth = '100%';
+    this.canvas.style.aspectRatio = `${spec.width} / ${height}`;
     this.tip.hidden = true;
     this.el = h('div', { class: 'coremap' }, this.canvas, this.tip);
     this.canvas.addEventListener('pointermove', (e) => this.onMove(e));
-    this.canvas.addEventListener('pointerleave', () => {
+    // a finger shows by a tap what a mouse shows by hovering, and it stays until the next tap (on nothing, to clear it)
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse') this.onMove(e);
+    });
+    this.canvas.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'mouse') return;
       this.hovered = -1;
       this.tip.hidden = true;
     });
     this.canvas.addEventListener('click', (e) => {
       const cell = this.locate(e);
-      if (cell >= 0) this.pick(cell, e.shiftKey || e.ctrlKey || e.metaKey);
+      // a finger has no shift key: each tap adds to what is picked, or takes away from it
+      if (cell >= 0) this.pick(cell, e.shiftKey || e.ctrlKey || e.metaKey || ((e as PointerEvent).pointerType ?? 'mouse') !== 'mouse');
     });
   }
 

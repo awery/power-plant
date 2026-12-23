@@ -6,10 +6,10 @@ import { formatValue } from '../core/units';
 import { Workbench } from '../core/Workbench';
 import { AlarmLog } from './AlarmLog';
 import { ControlsPanel } from './Controls';
-import { h, icon, ICONS, setText, toggleClass } from './dom';
+import { coarsePointer, h, icon, ICONS, setText, SMALL_SCREEN, toggleClass } from './dom';
 import { GaugesPanel } from './Gauges';
 import { SidePanel, type TabId } from './SidePanel';
-import { TopBar } from './TopBar';
+import { TopBar, type PanelId } from './TopBar';
 
 const STORE_KEY = 'power-plant-workbench';
 
@@ -30,6 +30,10 @@ function loadSaved(): Saved {
     return {};
   }
 }
+
+/** The class on the page that puts each panel away. */
+const HIDDEN: Record<PanelId, string> = { side: 'side-hidden', inst: 'inst-hidden', dock: 'dock-hidden' };
+const PANELS = Object.keys(HIDDEN) as PanelId[];
 
 const TOAST_ICON: Record<MessageLevel, string> = { info: ICONS.info, good: ICONS.good, warn: ICONS.warn, alert: ICONS.alert };
 
@@ -63,7 +67,11 @@ export class App {
   private loading = h('div', { class: 'loading' });
   private loadingLabel = h('div', { class: 'loading-step' });
   private loadingName = h('div', { class: 'loading-name' });
-  private hint = h('div', { class: 'hint', text: 'Drag to turn  ·  scroll to zoom  ·  right-drag to move  ·  click a part to learn about it' });
+  private hint = h('div', { class: 'hint', text: coarsePointer() ? 'Drag to turn  ·  pinch to zoom  ·  two fingers to move  ·  tap a part to learn about it' : 'Drag to turn  ·  scroll to zoom  ·  right-drag to move  ·  click a part to learn about it' });
+  /** a phone: the panels open one at a time, and the view keeps the rest of the screen */
+  private small = matchMedia(SMALL_SCREEN);
+  /** the panel opened last, which is the one a screen turned small keeps */
+  private lastPanel: PanelId | null = null;
   private legendUnits: UnitSystem | null = null;
   private frameCount = 0;
 
@@ -88,17 +96,18 @@ export class App {
     };
     this.side = new SidePanel(bench, plants, (def) => void bench.load(def));
     this.side.onHighlight = (ids) => {
-      this.controls.highlight(ids);
+      // with the console put away, its button says that the step in hand is about something on it
+      toggleClass(root, 'console-wanted', this.controls.highlight(ids));
       this.side.environment.highlight(ids);
     };
+    this.gauges.onNote = (text) => this.toast({ kind: 'message', level: 'info', text });
     this.log = new AlarmLog(bench);
     this.topbar = new TopBar(bench, {
       openPlants: () => {
-        root.classList.remove('side-hidden');
+        this.setPanel('side', true);
         this.side.showTab('plant');
       },
-      toggleSide: () => root.classList.toggle('side-hidden'),
-      toggleInstruments: () => root.classList.toggle('inst-hidden'),
+      togglePanel: (id) => this.setPanel(id, !this.panelOpen(id)),
       toggleSound: () => {
         const on = !bench.audio.wanted;
         bench.audio.setWanted(on);
@@ -108,7 +117,6 @@ export class App {
       },
       toggleUnits: () => {
         bench.setUnits(bench.units === 'metric' ? 'imperial' : 'metric');
-        this.save({ units: bench.units });
       },
     });
 
@@ -131,7 +139,8 @@ export class App {
     const instruments = h('aside', { class: 'instruments', attrs: { 'aria-label': 'Instruments' } }, this.gauges.el, this.log.el);
     const dock = h('footer', { class: 'dock', attrs: { 'aria-label': 'Plant controls' } }, this.controls.el);
     root.append(this.topbar.el, this.side.el, viewport, instruments, dock);
-    if (window.innerWidth < 1180) root.classList.add('side-hidden');
+    this.arrangePanels();
+    this.small.addEventListener('change', () => this.arrangePanels());
 
     stageEl.addEventListener('pointerdown', () => this.hint.classList.add('gone'), { once: true });
     setTimeout(() => this.hint.classList.add('gone'), 20000);
@@ -187,7 +196,7 @@ export class App {
       this.side.scenarioChanged();
       // the end of a scenario is told in the side panel: bring it forward
       if (bench.scenario.ended) {
-        root.classList.remove('side-hidden');
+        this.setPanel('side', true);
         this.side.showTab('scenarios');
       }
     });
@@ -197,6 +206,7 @@ export class App {
       this.side.refresh();
       this.refreshSettings();
       if (bench.backdrop !== (this.saved.backdrop ?? DEFAULT_BACKDROP)) this.save({ backdrop: bench.backdrop });
+      if (bench.units !== (this.saved.units ?? 'metric')) this.save({ units: bench.units });
     });
     bench.on('frame', () => this.onFrame());
   }
@@ -216,14 +226,16 @@ export class App {
    * The address can also name a state to open in, which is how a particular
    * view is linked to and how the bench is photographed for checking:
    * `ic` (initial condition), `cut`, `tab`, `panel`, `speed`, `ghost`,
-   * `thermal`, `labels`, `paused`.
+   * `thermal`, `labels`, `paused`, and `side`, `inst`, `dock` (0 or 1) for
+   * the panels round the view.
    */
   private applyAddress(): void {
     const q = new URLSearchParams(location.search);
     const bench = this.bench;
     const ic = q.get('ic');
     if (ic) bench.setInitialCondition(ic);
-    if (q.has('cut')) bench.setCut(q.get('cut') || null, true);
+    // a link opens on its view: no flight to it
+    if (q.has('cut')) bench.setCut(q.get('cut') || null, true, true);
     const tab = q.get('tab') as TabId | null;
     if (tab) this.side.showTab(tab);
     const panel = q.get('panel');
@@ -238,8 +250,41 @@ export class App {
     if (q.has('thermal')) bench.setThermal(true);
     if (q.has('labels')) bench.setLabels(true);
     if (q.has('paused')) bench.setPaused(true);
-    if (q.has('side')) this.root.classList.toggle('side-hidden', q.get('side') === '0');
-    if (q.has('inst')) this.root.classList.toggle('inst-hidden', q.get('inst') === '0');
+    for (const id of PANELS) if (q.has(id)) this.setPanel(id, q.get(id) !== '0');
+  }
+
+  // ───────────────────────────── panels ─────────────────────────────
+
+  private panelOpen(id: PanelId): boolean {
+    return !this.root.classList.contains(HIDDEN[id]);
+  }
+
+  /** The top bar's buttons say which panels are showing. */
+  private showPanels(): void {
+    this.topbar.setPanels({ side: this.panelOpen('side'), inst: this.panelOpen('inst'), dock: this.panelOpen('dock') });
+  }
+
+  /** Show or put away one of the panels round the view. On a small screen opening one puts the others away. */
+  private setPanel(id: PanelId, open: boolean): void {
+    for (const p of PANELS) {
+      if (p === id) this.root.classList.toggle(HIDDEN[p], !open);
+      else if (open && this.small.matches) this.root.classList.add(HIDDEN[p]);
+    }
+    if (open) this.lastPanel = id;
+    this.showPanels();
+  }
+
+  /**
+   * The panels a screen of this size starts with, at first and when it changes
+   * kind (a phone turned round stays a phone). A large one has the console and
+   * the instruments, and the settings where there is the width; a small one
+   * has the view to itself, or keeps the one panel that was opened last.
+   */
+  private arrangePanels(): void {
+    const small = this.small.matches;
+    const kept = small && this.lastPanel && this.panelOpen(this.lastPanel) ? this.lastPanel : null;
+    for (const id of PANELS) this.root.classList.toggle(HIDDEN[id], small ? id !== kept : id === 'side' && window.innerWidth < 1180);
+    this.showPanels();
   }
 
   // ───────────────────────────── per frame ─────────────────────────────
