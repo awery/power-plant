@@ -15,7 +15,7 @@
 // because what was switched out on 26 April 1986 is part of that night.
 
 import { Trip } from '../../../physics/control/pid';
-import { CORE, DRUMS, FEEDWATER, PROTECTION, REGULATION } from '../params';
+import { CORE, DRUMS, FEEDWATER, PROTECTION, REACTOR_SPACE, REGULATION } from '../params';
 import type { RbmkSim } from '../sim';
 
 export interface TripSpec {
@@ -75,6 +75,8 @@ export const TRIPS: TripSpec[] = [
     condition: (sim) => relative(sim) > 0.03 && !sim.steam.units[0].latched && !sim.steam.units[1].latched,
   },
   { id: 'supply', label: 'House supply lost', delay: 0.5, condition: (sim) => sim.electrical.supply.every((s) => s.voltage < 0.1) },
+  // steam where there should be helium and nitrogen: a pressure tube has burst
+  { id: 'space', label: 'Pressure in the reactor space', delay: 0.2, condition: (sim) => sim.damage.spacePressure - 101325 > REACTOR_SPACE.trip },
 ];
 
 export class Protection {

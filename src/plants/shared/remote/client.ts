@@ -78,7 +78,7 @@ export class RemoteSim implements PlantSim {
       Object.assign(this.faults, m.faults);
     }
     if (m.condition !== undefined) this.initialCondition = m.condition;
-    if (m.epoch !== undefined) this.epoch = m.epoch;
+    if (m.epoch !== undefined) this.epoch = m.epoch ?? undefined;
     this.time = m.time;
     this.banked += m.covered;
     if (m.events.length) this.events.push(...m.events);

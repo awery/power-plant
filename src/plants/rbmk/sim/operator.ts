@@ -10,7 +10,9 @@
 // is highest and one coming out where it is lowest.
 //
 // With the automatic regulator (which sees only the total) the shape of the power is entirely
-// the operator's: here the hand goes by the zones' readings themselves.
+// the operator's: here the hand goes by the zones' readings themselves. The twelve rods of the
+// local regulators, switched off, are then rods like any other, standing where their regulators
+// left them, and the hand moves them with the manual ones.
 //
 // No regulator at all looks after the division of the power between the top and the bottom of
 // the core, and left alone it wanders: steam makes the top the more reactive end, and xenon then
@@ -23,7 +25,7 @@
 // so the division is then held only roughly: which is as it was, and one reason the margin of
 // rods in the core mattered.
 
-import { RR, USP } from '../layout';
+import { LAR, RR, USP } from '../layout';
 import { OPERATION, REGULATION, RODS } from '../params';
 import type { RbmkCore } from './core';
 import type { Regulators } from './regulators';
@@ -48,7 +50,7 @@ const AXIAL_SPEED = 0.1;
  * changes its mind about it, m/s.
  */
 const DEPTH_MIN = 1.5;
-const DEPTH_MAX = 5.8;
+const DEPTH_MAX = RODS.travel;
 const DEPTH_GAIN = 50;
 const DEPTH_SLACK = 0.015;
 const DEPTH_RATE = 0.03;
@@ -68,9 +70,13 @@ const URGENT = 3;
  * the time to.
  */
 const HOLD = 0.03;
+/** A zone with no manual rod of its own left to move borrows one from a neighbour, if there is one within this distance of its middle, m. */
+const NEIGHBOUR_REACH = 4.5;
 
 export class RodAssist {
   enabled = true;
+  /** Whether the hand also minds the division of the power between top and bottom. */
+  minding = true;
   /** Rods going in less rods coming out, just now. */
   moving = 0;
   /** Where the division of the power between top and bottom is to be kept (see RbmkCore.axialOffset), and where it is. */
@@ -95,6 +101,13 @@ export class RodAssist {
   private readonly held = new Uint8Array(12);
   /** Manual rods of each zone, in the order they go in. */
   private readonly zoneRods: number[][] = [];
+  /** The same with the zone's local regulator rod after them: what the hand has to move when the local regulators are off. */
+  private readonly zoneRodsAll: number[][] = [];
+  private readonly local: number[];
+  /** Manual rods of the neighbouring zones within reach of each zone's middle, nearest first: for when it has none of its own left to move. */
+  private readonly nearRods: number[][] = [];
+  /** True for a zone that needs a rod moved and has none, its own or a neighbour's, to move. */
+  private readonly helpless = new Uint8Array(12);
   private readonly middle = 0.5 * (REGULATION.lower + REGULATION.upper);
   private readonly need = new Float64Array(12);
 
@@ -103,10 +116,32 @@ export class RodAssist {
     private readonly regulators: Regulators,
   ) {
     this.short = core.rods.ofKind(USP);
+    this.local = core.rods.ofKind(LAR);
     for (let z = 0; z < 12; z++) this.zoneRods.push([]);
     for (const r of core.sequence) {
       if (core.rods.kind[r] !== RR) continue;
       this.zoneRods[core.layout.zone[core.rods.column[r]!]!]!.push(r);
+    }
+    for (let z = 0; z < 12; z++) this.zoneRodsAll.push([...this.zoneRods[z]!, this.local[z]!]);
+    const lat = core.layout.lattice;
+    for (let z = 0; z < 12; z++) {
+      const own = this.zoneRods[z]!;
+      let x = 0;
+      let y = 0;
+      for (const r of own) {
+        x += lat.x(core.rods.column[r]!) / own.length;
+        y += lat.y(core.rods.column[r]!) / own.length;
+      }
+      const others: [number, number][] = [];
+      for (let q = 0; q < 12; q++) {
+        if (q === z) continue;
+        for (const r of this.zoneRods[q]!) {
+          const d = Math.hypot(lat.x(core.rods.column[r]!) - x, lat.y(core.rods.column[r]!) - y);
+          if (d < NEIGHBOUR_REACH) others.push([d, r]);
+        }
+      }
+      others.sort((a, b) => a[0] - b[0]);
+      this.nearRods.push(others.map((o) => o[1]));
     }
   }
 
@@ -119,12 +154,20 @@ export class RodAssist {
     return sum / rods.length;
   }
 
-  /** Least room any rod of the regulator in charge has left before a limit, as a fraction of travel; 1 if none is. */
+  /**
+   * Least room any rod of the regulator in charge has left before a limit, as a fraction of
+   * travel; 1 if none is. A local regulator whose zone has no manual rod left that could relieve
+   * it does not count: there is nothing to wait for.
+   */
   regulatorRoom(): number {
     const rods = this.regulators.activeRods();
     if (!rods.length) return 1;
+    const local = this.regulators.mode === 'LAR';
     let room = 1;
-    for (const r of rods) {
+    for (let i = 0; i < rods.length; i++) {
+      // (a zone the hand can do nothing more for is not one to wait for)
+      if (local && this.helpless[i]) continue;
+      const r = rods[i]!;
       const at = this.core.rods.position[r]! / this.core.rods.travel(r);
       room = Math.min(room, at - REGULATION.lower, REGULATION.upper - at);
     }
@@ -167,9 +210,18 @@ export class RodAssist {
       this.behind = false;
       return;
     }
+    // (a local regulator's rod the hand was moving is its regulator's again once those are switched in)
+    if (mode === 'LAR') {
+      for (let z = 0; z < 12; z++) {
+        if (!this.action[z] || !this.local.includes(this.rod[z]!)) continue;
+        this.action[z] = 0;
+        this.rod[z] = -1;
+        this.held[z] = 0;
+      }
+    }
 
     // --- top against bottom: first the shortened rods, entering from below, which take reactivity out of the lower half
-    const high = this.axialOffset - this.axialTarget;
+    const high = this.minding ? this.axialOffset - this.axialTarget : 0;
     if (this.axialAction === 0 && Math.abs(high) > AXIAL_START) this.axialAction = high > 0 ? -1 : 1;
     else if (this.axialAction !== 0 && high * -this.axialAction < AXIAL_STOP) this.axialAction = 0;
     let shortAt = 0;
@@ -234,11 +286,12 @@ export class RodAssist {
     }
 
     // --- start on the zones furthest out, as many as there are hands for
+    for (let z = 0; z < 12; z++) this.helpless[z] = !this.action[z] && Math.abs(need[z]!) > start && this.pick(z, need[z]! > 0 ? 1 : -1) < 0 ? 1 : 0;
     while (busy < hands) {
       let worst = -1;
       let most = start;
       for (let z = 0; z < 12; z++) {
-        if (this.action[z]) continue;
+        if (this.action[z] || this.helpless[z]) continue;
         const size = Math.abs(need[z]!);
         if (size > most && this.pick(z, need[z]! > 0 ? 1 : -1) >= 0) {
           most = size;
@@ -297,7 +350,7 @@ export class RodAssist {
   /** A rod of the zone that stands deeper than the common depth (direction -1) or part-way short of it (+1), or -1. */
   private outOfLine(zone: number, direction: number): number {
     const rods = this.core.rods;
-    const list = this.zoneRods[zone]!;
+    const list = this.stock(zone);
     if (direction < 0) {
       for (let j = list.length - 1; j >= 0; j--) if (!rods.stuck[list[j]!] && rods.position[list[j]!]! > this.depth + OUT_OF_LINE) return list[j]!;
     } else {
@@ -312,15 +365,16 @@ export class RodAssist {
    * those, of the rods short of full depth), the one with the most power round it. Coming out:
    * of the rods deeper than the common depth (failing those, of the rods in at all), the one
    * with the least. So every move made for the regulators' sake also flattens the power a little.
+   * A zone with no rod of its own left to move that way takes the nearest of a neighbour's.
    */
   private pick(zone: number, direction: number): number {
     const rods = this.core.rods;
-    const list = this.zoneRods[zone]!;
+    const list = this.stock(zone);
     const choose = (wanted: (r: number) => boolean): number => {
       let best = -1;
       let bestPower = 0;
       for (const r of list) {
-        if (rods.stuck[r] || !wanted(r)) continue;
+        if (rods.stuck[r] || !wanted(r) || this.rod.includes(r)) continue;
         const power = direction * this.core.powerRound(rods.column[r]!);
         if (best < 0 || power > bestPower) {
           best = r;
@@ -329,12 +383,26 @@ export class RodAssist {
       }
       return best;
     };
+    let own: number;
     if (direction > 0) {
       const short = choose((r) => rods.position[r]! < this.depth - 1e-3);
-      return short >= 0 ? short : choose((r) => rods.position[r]! < rods.travel(r) - 1e-6);
+      own = short >= 0 ? short : choose((r) => rods.position[r]! < rods.travel(r) - 1e-6);
+    } else {
+      const deep = choose((r) => rods.position[r]! > this.depth + 1e-3);
+      own = deep >= 0 ? deep : choose((r) => rods.position[r]! > 1e-6);
     }
-    const deep = choose((r) => rods.position[r]! > this.depth + 1e-3);
-    return deep >= 0 ? deep : choose((r) => rods.position[r]! > 1e-6);
+    if (own >= 0) return own;
+    // none of its own: the nearest of a neighbour's that has travel left that way and is not being moved already
+    for (const r of this.nearRods[zone]!) {
+      if (rods.stuck[r] || this.rod.includes(r)) continue;
+      if (direction > 0 ? rods.position[r]! < rods.travel(r) - 1e-6 : rods.position[r]! > 1e-6) return r;
+    }
+    return -1;
+  }
+
+  /** The rods the hand has in a zone: the manual ones, and with the local regulators off, the zone's regulator rod as one more. */
+  private stock(zone: number): number[] {
+    return this.regulators.mode === 'LAR' ? this.zoneRods[zone]! : this.zoneRodsAll[zone]!;
   }
 
   private release(): void {

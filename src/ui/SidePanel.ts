@@ -678,7 +678,11 @@ export class SidePanel {
     const ended = mine && state.ended && !!s.epilogue?.length;
     if (ended && !this.epilogue.childElementCount) {
       const parts: HTMLElement[] = [];
-      for (const e of s.epilogue ?? []) parts.push(h('h4', { class: 'epilogue-heading', text: e.heading }), h('p', { class: 'note', text: e.text }));
+      for (const e of s.epilogue ?? []) {
+        parts.push(h('h4', { class: 'epilogue-heading', text: e.heading }));
+        // a blank line in the text starts a new paragraph
+        for (const paragraph of e.text.split(/\n\s*\n/)) parts.push(h('p', { class: 'note', text: paragraph }));
+      }
       if (s.sources?.length) {
         const list = h('ul', { class: 'sources' });
         for (const src of s.sources) list.append(h('li', { text: src }));

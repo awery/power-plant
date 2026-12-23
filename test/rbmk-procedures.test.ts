@@ -218,8 +218,9 @@ describe('RBMK procedures: experiments', () => {
     // and back, then further as the pressure falls: more steam than at the start, rods further in than at the start
     expect(after.steam - before.rhoSteam!).toBeGreaterThan(0.03);
     expect(after.rods - before.rhoRods!).toBeLessThan(-0.01);
+    // (the fourth pump of a loop starting is the largest disturbance of the experiment: some 6 % of the power for moments)
     expect(highest).toBeLessThan(1.04);
-    expect(lowest).toBeGreaterThan(0.95);
+    expect(lowest).toBeGreaterThan(0.92);
     expect(sim.protection.scram).toBe(false);
     expect(Math.abs(sim.outputs.drumPressure1! - CIRCUIT.drumPressure) / 1e6).toBeLessThan(0.06);
     expect(Math.abs(sim.outputs.neutronPower! - 1)).toBeLessThan(0.02);

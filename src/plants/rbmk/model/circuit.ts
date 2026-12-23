@@ -46,6 +46,8 @@ export interface Circuit {
   downcomers: { loop: Loop; path: THREE.Vector3[] }[];
   /** from the pressure header up into a group header */
   headerFeeds: { loop: Loop; path: THREE.Vector3[] }[];
+  /** the bundles of steam-water lines from the channel tops to the drums, one a loop */
+  steamWaterLines: THREE.Mesh[];
 }
 
 /** Height of the mid-line of the drums, about which their level is measured. */
@@ -56,6 +58,7 @@ const WALL = REACTOR.vault.half + REACTOR.vault.wall;
 
 export function buildCircuit(b: Build): Circuit {
   const { rig, sim } = b;
+  const steamWaterLines: THREE.Mesh[] = [];
   const o = sim.outputs;
   const layout = sim.layout;
   const lat = layout.lattice;
@@ -147,6 +150,7 @@ export function buildCircuit(b: Build): Circuit {
     rig.part(lowerMesh, 'waterLines', `waterLines${loop}`);
     const upperMesh = b.add(upper.build(), b.steel(`steamWaterLines${loop}`, TEMP.saturation(loop), { color: 0xb9bfc4, metalness: 0.55, roughness: 0.5, cut: 0xcdd3d8 }), b.plant, false);
     rig.part(upperMesh, 'steamWaterLines', `steamWaterLines${loop}`);
+    steamWaterLines.push(upperMesh);
   }
   const headerMesh = b.add(groupHeaders.build(), b.steel('groupHeaders', TEMP.inlet(1), { color: 0x7f8b97 }));
   rig.part(headerMesh, 'groupHeaders');
@@ -283,5 +287,6 @@ export function buildCircuit(b: Build): Circuit {
     drums,
     downcomers,
     headerFeeds,
+    steamWaterLines,
   };
 }

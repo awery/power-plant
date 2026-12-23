@@ -65,6 +65,13 @@ export const INPUT_DEFAULTS: Record<string, number> = {
   /** valve demand on manual, 0 to 1 */
   feedValve1: 0.7,
   feedValve2: 0.7,
+  /**
+   * A flow for a hand on the valve to hold, kg/s, when its regulator is off: the valve is turned
+   * until the flow meter reads it. Below zero: nobody is doing that. (Not on the console: it is
+   * how a scripted operator works the valve, and it lets go as soon as the valve is moved by hand.)
+   */
+  feedHold1: -1,
+  feedHold2: -1,
 
   // --- turbines 7 and 8
   /** stop valves latched open */
@@ -91,6 +98,8 @@ export const INPUT_DEFAULTS: Record<string, number> = {
   pressureSet: CIRCUIT.drumPressure,
   bypassAuto: 1,
   bypassManual: 0,
+  /** pressure above which the bypass opens on automatic, Pa */
+  bypassSet: STEAM.bypassOpens,
   /** drum pressure below which a turbine trips, Pa */
   lowPressureTrip: STEAM.lowPressureTrip,
 

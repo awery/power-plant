@@ -151,7 +151,7 @@ export class SimHost<S extends PlantSim & Hosted> {
     if (this.stale) {
       frame.faults = { ...sim.faults };
       if (sim.initialCondition !== undefined) frame.condition = sim.initialCondition;
-      if (sim.epoch !== undefined) frame.epoch = sim.epoch;
+      frame.epoch = sim.epoch ?? null;
     }
     const now = this.now();
     if (sim.takePicture && (this.wantPicture || now - this.pictureAt >= PICTURE_EVERY_MS)) {

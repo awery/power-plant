@@ -79,7 +79,10 @@ export function fastPowerCoefficient(core: RbmkCore, level: number): { coefficie
     return h;
   };
   const inlet = setInlet(power);
-  const base = core.solveSteady({ power, search: 'rods', xenon: 'keep', graphite: 'keep', passes: 40 });
+  // at the power it stands at the core is critical as it is; at another the manual rods are moved to make it so
+  // (moved for nothing, they only disturb a core that is loosely held together, and the search does not settle)
+  const standing = core.fissionPower > 0 && Math.abs(power / core.fissionPower - 1) < 0.02;
+  const base = core.solveSteady({ power, search: standing ? 'scale' : 'rods', xenon: 'keep', graphite: 'keep', passes: 40 });
   const margin = core.margin;
   const voidSeen = core.meanVoid;
   const span = 0.04;

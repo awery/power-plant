@@ -794,8 +794,7 @@ p {
   pointer-events: auto;
 }
 
-.part-label,
-.thrust-label {
+.part-label {
   padding: 1px 7px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
@@ -803,10 +802,6 @@ p {
   color: var(--text);
   font-size: 11px;
   white-space: nowrap;
-}
-.thrust-label {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
 /* across the top of the view: the engine's own display at the left and the warning lights, which sit
@@ -824,245 +819,7 @@ p {
 .hud-slot {
   justify-self: start;
 }
-.cycle-hud {
-  padding: 9px 11px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: rgba(25, 25, 25, 0.88);
-  font-size: 11.5px;
-}
-/* no room for the table and the unfolded chart together: the table makes way (see shared/hudFit.ts) */
-.cycle-hud.hud-tight > .cycle-title,
-.cycle-hud.hud-tight > .cycle-row,
-.cycle-hud.hud-tight > .cycle-legend {
-  display: none;
-}
-.cycle-hud.hud-tight > .loco-meters {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-.cycle-title {
-  margin-bottom: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--text-2);
-}
-.cycle-row {
-  display: grid;
-  grid-template-columns: 12px 112px 82px 54px;
-  align-items: center;
-  gap: 8px;
-  height: 19px;
-}
-.cycle-num {
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-.cycle-bar {
-  position: relative;
-  display: flex;
-  gap: 2px;
-  height: 8px;
-}
-.cycle-seg {
-  flex: 1;
-  border-radius: 2px;
-  opacity: 0.3;
-}
-.cycle-seg.intake,
-.cycle-key.intake::before {
-  background: var(--intake);
-}
-.cycle-seg.compression,
-.cycle-key.compression::before {
-  background: var(--compression);
-}
-.cycle-seg.power,
-.cycle-key.power::before {
-  background: var(--power);
-}
-.cycle-seg.exhaust,
-.cycle-key.exhaust::before {
-  background: var(--exhaust);
-}
-.cycle-row[data-stroke='intake'] .cycle-seg.intake,
-.cycle-row[data-stroke='compression'] .cycle-seg.compression,
-.cycle-row[data-stroke='power'] .cycle-seg.power,
-.cycle-row[data-stroke='exhaust'] .cycle-seg.exhaust {
-  opacity: 1;
-}
-.cycle-cursor {
-  position: absolute;
-  top: -3px;
-  width: 2px;
-  height: 14px;
-  margin-left: -1px;
-  border-radius: 1px;
-  background: var(--text);
-  box-shadow: 0 0 0 1px rgba(15, 16, 18, 0.9);
-}
-.cycle-p {
-  text-align: right;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-.cycle-legend {
-  display: flex;
-  gap: 10px;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-  color: var(--text-2);
-  font-size: 10.5px;
-}
-.cycle-key {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.cycle-key::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-}
 
-/* gas path display and compressor map (built by the turbojet's view) */
-.gas-hud {
-  position: relative;
-  width: 302px;
-  /* series colours of the map: categorical slots 1 and 2 for a dark surface */
-  --series-1: #338ced;
-  --series-2: #e76624;
-  --grid: #303030;
-  --axis: #474747;
-}
-.gas-row {
-  display: grid;
-  grid-template-columns: 10px 1fr 62px 54px;
-  align-items: center;
-  gap: 8px;
-  height: 19px;
-}
-.gas-swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-}
-.gas-num {
-  text-align: right;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-.gas-row .gas-num:last-child {
-  color: var(--text);
-}
-.gas-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  margin-top: 7px;
-  padding: 7px 0 0;
-  border: 0;
-  border-top: 1px solid var(--border);
-  background: none;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  text-align: left;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.gas-toggle:hover,
-.gas-toggle:focus-visible {
-  color: var(--text);
-  outline: none;
-}
-/* a chevron that points down while the map is open */
-.gas-toggle::after {
-  content: '';
-  width: 5px;
-  height: 5px;
-  margin-left: auto;
-  margin-right: 3px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(-45deg);
-}
-.gas-toggle[aria-expanded='true']::after {
-  transform: translateY(-2px) rotate(45deg);
-}
-.gas-map {
-  position: relative;
-  margin-top: 6px;
-}
-.map-svg {
-  display: block;
-  border-radius: 4px;
-  outline: none;
-}
-.map-svg:focus-visible {
-  box-shadow: 0 0 0 2px var(--accent);
-}
-.map-grid {
-  stroke: var(--grid);
-  stroke-width: 1;
-}
-.map-axis {
-  stroke: var(--axis);
-  stroke-width: 1;
-}
-.map-tick,
-.map-title,
-.map-label {
-  fill: var(--text-2);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-.map-label {
-  fill: var(--text);
-}
-.map-speed {
-  fill: none;
-  stroke: #5d6168;
-  stroke-width: 1;
-}
-/* a limit, not a series: dashed, in the secondary text colour */
-.map-surge {
-  fill: none;
-  stroke: var(--text-2);
-  stroke-width: 1.5;
-  stroke-dasharray: 6 4;
-}
-.map-steady {
-  fill: none;
-  stroke: var(--series-1);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.map-trail {
-  fill: none;
-  stroke: var(--series-2);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.55;
-}
-.map-point {
-  fill: var(--series-2);
-  stroke: #191919;
-  stroke-width: 2;
-}
-.map-cross {
-  stroke: var(--text-2);
-  stroke-width: 1;
-}
 .map-key {
   display: inline-flex;
   align-items: center;
@@ -1099,244 +856,17 @@ p {
   white-space: nowrap;
   pointer-events: none;
 }
-.map-tip-head {
-  margin-bottom: 2px;
-  color: var(--text-2);
-}
-.map-tip-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.map-tip-row i {
-  width: 12px;
-  height: 0;
-  border-top: 2px solid var(--series-1);
-}
-.map-tip-row i.surge {
-  border-top: 2px dashed var(--text-2);
-}
-.map-tip-row b {
-  min-width: 30px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.map-tip-row span {
-  color: var(--text-2);
-}
 
-/* the turbofan's additions to the gas path display: the thrust split and the spool chart (built by its view) */
-.cycle-hud.hud-tight > .gas-table {
-  display: none;
-}
-.fan-split {
-  margin-top: 7px;
-  padding-top: 7px;
-  border-top: 1px solid var(--border);
-}
-.fan-split-bar {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  border-radius: 2px;
-  overflow: hidden;
-  background: var(--grid);
-}
-.fan-split-fan,
-.fan-split-core {
-  flex: 0 0 0;
-  flex-grow: 0;
-  min-width: 0;
-  transition: flex-grow 0.25s ease-out;
-}
-.fan-split-fan {
-  background: var(--series-1);
-}
-/* the fan air turned forward by the reverser: amber, as the reverse-thrust arrow */
-.fan-split-fan.reversed {
-  background: #fbb315;
-}
-.fan-split-core {
-  background: var(--series-2);
-}
-.fan-split-legend {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 4px;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-.fan-key {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.fan-key::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-}
-.fan-key.fan::before {
-  background: var(--series-1);
-}
-.fan-key.core::before {
-  background: var(--series-2);
-}
-.map-mark {
-  fill: var(--text-2);
-}
 .map-key.asked::before {
   width: 14px;
   height: 0;
   border-top: 1.5px dashed var(--text-2);
 }
 
-/* firing order and exhaust pulses (built by the V8's view) */
-.v8-hud {
-  position: relative;
-  /* both panels of the pulse chart show the same thing, exhaust gas, so they share one series colour */
-  --series-2: #e76624;
-  --grid: #303030;
-  --axis: #474747;
-}
-.v8-hud .cycle-row {
-  grid-template-columns: 26px 112px 82px 54px;
-}
-.cycle-bank {
-  margin-left: 4px;
-  font-size: 10px;
-  opacity: 0.75;
-}
-.pulse-line {
-  fill: none;
-  stroke: var(--series-2);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.pulse-mark {
-  stroke: var(--text-2);
-  stroke-width: 1;
-}
-.pulse-now {
-  stroke: var(--text);
-  stroke-width: 1.5;
-}
-.pulse-tip {
-  top: 34px;
-}
-.pulse-tip .map-tip-row b {
-  min-width: 54px;
-}
-
-/* cylinders, governor and the last forty seconds (built by the locomotive's view) */
-.loco-hud {
-  position: relative;
-  /* the four panels of the chart are small multiples of one kind of thing, a measured quantity: one series colour */
-  --series-1: #338ced;
-  --grid: #303030;
-  --axis: #474747;
-}
-.loco-hud .cycle-row {
-  grid-template-columns: 20px 132px 58px 50px;
-  height: 15px;
-}
-.loco-hud .cycle-bar {
-  height: 7px;
-}
-/* the radial's nine rows close up where the view is short */
-@media (max-height: 820px) {
-  .radial-hud .cycle-row {
-    height: 15px;
-  }
-  .radial-hud .cycle-bar {
-    height: 7px;
-  }
-  .radial-hud .cycle-title {
-    margin-bottom: 4px;
-  }
-}
-.loco-hud .cycle-cursor {
-  top: -2px;
-  height: 11px;
-}
-.loco-hud .cycle-row.dead .cycle-num,
-.loco-hud .cycle-row.dead .cycle-p {
-  color: var(--warning);
-}
-.loco-meters {
-  margin-top: 7px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-}
-.loco-meter-row {
-  display: grid;
-  grid-template-columns: 62px 1fr 64px;
-  align-items: center;
-  gap: 8px;
-  height: 17px;
-}
-.loco-meter-name {
-  color: var(--text-2);
-}
-.loco-meter {
-  position: relative;
-  height: 6px;
-  border-radius: 3px;
-  background: #34363a;
-}
-.loco-meter-fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  border-radius: 3px;
-  background: var(--series-1);
-}
-.loco-meter-tick {
-  position: absolute;
-  top: -3px;
-  width: 2px;
-  height: 12px;
-  margin-left: -1px;
-  border-radius: 1px;
-  background: var(--text);
-  box-shadow: 0 0 0 1px rgba(15, 16, 18, 0.9);
-}
-.loco-meter-value {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.loco-line {
-  fill: none;
-  stroke: var(--series-1);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* a set point or a limit, not a series: dashed, in the secondary text colour */
-.loco-ref {
-  fill: none;
-  stroke: var(--text-2);
-  stroke-width: 1.5;
-  stroke-dasharray: 5 4;
-}
-.loco-key {
-  margin-top: 2px;
-  padding-top: 5px;
-}
 .map-key.limit::before {
   width: 14px;
   height: 0;
   border-top: 2px dashed var(--text-2);
-}
-.loco-tip {
-  top: 20px;
-}
-.loco-tip .map-tip-row b {
-  min-width: 62px;
 }
 
 /* warning lights: only the lit ones show */
@@ -2178,218 +1708,6 @@ p {
   }
 }
 
-/* six units, manoeuvring meters and the indicator card (built by the marine engine's view) */
-.marine-hud {
-  /* as wide as a row of the table, so that the legend wraps under it */
-  width: 318px;
-  /* the card has one series, the loop, and a marker for the present moment */
-  --series-2: #e76624;
-}
-.marine-hud .cycle-row {
-  grid-template-columns: 12px 150px 58px 50px;
-  height: 16px;
-}
-/* each segment is as wide as the part of the turn it stands for */
-.marine-hud .cycle-seg {
-  flex: 1 1 0;
-}
-.cycle-seg.scavenge,
-.cycle-key.scavenge::before {
-  background: var(--intake);
-}
-.cycle-row[data-stroke='scavenge'] .cycle-seg.scavenge {
-  opacity: 1;
-}
-/* starting air is pushing this piston down */
-.marine-hud .cycle-row.air .cycle-seg.power,
-.cycle-key.air::before {
-  background: #e3ecf5;
-}
-.marine-hud .cycle-row.air .cycle-seg.power {
-  opacity: 1;
-}
-.marine-hud .cycle-legend {
-  flex-wrap: wrap;
-  row-gap: 3px;
-}
-.marine-hud .loco-meter-row {
-  grid-template-columns: 62px 1fr 78px;
-}
-.unit-pick {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 6px;
-}
-.unit-pick-label {
-  margin-right: 4px;
-  color: var(--text-2);
-}
-.unit-btn {
-  width: 24px;
-  height: 20px;
-  padding: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-.unit-btn:hover,
-.unit-btn:focus-visible {
-  border-color: var(--text-2);
-  color: var(--text);
-  outline: none;
-}
-.unit-btn[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--bg);
-  font-weight: 600;
-}
-/* the area inside the loop is the work of one turn */
-.marine-hud .card-loop {
-  fill: rgba(51, 140, 237, 0.14);
-}
-.marine-hud .card-loop.stale {
-  opacity: 0.45;
-}
-.card-mark {
-  fill: var(--surface);
-  stroke: var(--text);
-  stroke-width: 1.5;
-}
-.card-figures {
-  margin-top: 5px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.marine-hud .map-tip {
-  top: 46px;
-}
-
-/* ── turboprop ── */
-/* limits, gas path table and propeller panel (built by the turboprop's view) */
-.tp-hud > .tp-limits {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-.tp-hud > .gas-table {
-  margin-top: 7px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-}
-/* no room for everything: the limits and the propeller panel stay, the table makes way */
-.tp-hud.hud-tight > .gas-table {
-  display: none;
-}
-/* the limit the fuel control is working against */
-.tp-hud .loco-meter-row.binding .loco-meter-name {
-  color: var(--text);
-  font-weight: 600;
-}
-.tp-hud .loco-meter-row.binding .loco-meter-fill {
-  background: var(--warning);
-}
-.tp-hud .loco-meter-row.over .loco-meter-fill {
-  background: var(--critical);
-}
-.tp-hud .loco-meter-row.over .loco-meter-value {
-  color: var(--critical);
-  font-weight: 600;
-}
-.tp-binding {
-  margin-top: 3px;
-  color: var(--text-2);
-  font-size: 10.5px;
-}
-.tp-scale,
-.tp-blade {
-  display: block;
-  overflow: visible;
-}
-.tp-band {
-  opacity: 0.85;
-}
-.tp-band.reverse {
-  fill: #c0563a;
-}
-.tp-band.beta {
-  fill: #b58a2a;
-}
-.tp-band.flight {
-  fill: #2f6fb5;
-}
-.tp-band.feather {
-  fill: #6b7079;
-}
-.tp-pointer path {
-  fill: var(--text);
-}
-.tp-pointer line {
-  stroke: var(--text);
-  stroke-width: 2;
-}
-.tp-blade-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 4px;
-}
-.tp-chord path {
-  fill: #c9ced6;
-  stroke: rgba(15, 16, 18, 0.9);
-  stroke-width: 0.6;
-}
-.tp-wind {
-  stroke: var(--series-1);
-  stroke-width: 1.5;
-  stroke-dasharray: 4 3;
-}
-.tp-wind-head {
-  fill: var(--series-1);
-}
-.tp-axis-head {
-  fill: var(--axis);
-}
-.tp-blade-text {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.tp-blade-line {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.25;
-}
-.tp-blade-key {
-  color: var(--text-2);
-  font-size: 10.5px;
-}
-.tp-blade-line.alpha .tp-blade-key::before {
-  content: '';
-  display: inline-block;
-  width: 10px;
-  height: 0;
-  margin: 0 5px 3px 0;
-  border-top: 1.5px dashed var(--series-1);
-}
-.tp-blade-value {
-  font-variant-numeric: tabular-nums;
-}
-.tp-np {
-  margin-top: 6px;
-}
-.tp-mode {
-  min-height: 15px;
-  margin-top: 3px;
-  color: var(--text-2);
-  font-size: 10.5px;
-}
 /* ── end turboprop ── */
 
 /* ───────────────────────────── plant bench additions ───────────────────────────── */
@@ -3065,4 +2383,31 @@ p {
 }
 .trend-scale.bottom {
   bottom: 4px;
+}
+
+/* ─────────────────────────── a plant that is lost ─────────────────────────── */
+
+.whiteout {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: none;
+  background: #fff;
+  pointer-events: none;
+}
+.plant-lost .instruments .gauges,
+.plant-lost .dock {
+  opacity: 0.32;
+  filter: grayscale(1);
+  pointer-events: none;
+}
+.hud-lost {
+  padding: 18px 20px 20px;
+  max-width: 34ch;
+}
+.hud-lost-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }

@@ -119,6 +119,13 @@ export const FAULTS: FaultSpec[] = [
       'Nothing on the main instruments: it is one channel in 1,661. On the core map, one channel with a quarter of its neighbours’ flow and nothing but steam at its outlet; in the steam and temperature views it stands out. Its cladding dries out and the fuel overheats. This is how the channel failures at Leningrad (1975) and Chernobyl unit 1 (1982) began.',
   },
   {
+    id: 'tubeRupture',
+    label: 'Pressure tube bursts',
+    description: 'The pressure tube of one fuel channel, the one carrying the most power at that moment, gives way inside the graphite. Water and steam at seventy atmospheres pour into the reactor space, the sealed vessel round the stack.',
+    symptoms:
+      'PRESSURE IN REACTOR SPACE and AZ-5 within a third of a second. The space settles at about 0.3 atmospheres above the air outside: the relief pipes to the pressure suppression pool are carrying the steam away (they were sized for two tubes at once; with a third the upper plate would lift). That half of the circuit loses some 60 kg/s, water from below and steam back from its drums: its drum levels sag by 140 mm in the first twenty seconds, until the feedwater has caught up. On the core map the channel has nothing but steam in it.',
+  },
+  {
     id: 'detectorsFailed',
     label: 'In-core detectors fail',
     description:

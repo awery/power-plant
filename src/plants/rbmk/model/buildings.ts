@@ -15,6 +15,10 @@ import { boxAt, drumAt, ringAt, shellAt, slabAt } from './solids';
 export interface Buildings {
   /** the refuelling machine's trolley with its container, which can be moved along its bridge */
   machine: THREE.Object3D;
+  /** its bridge and rails */
+  bridge: THREE.Mesh;
+  /** walls and roof of the central hall's high bay */
+  hall: THREE.Mesh;
 }
 
 export function buildBuildings(b: Build, plugFloorRadius: number, sets: { front: number; back: number; generator: number; between: number[] }[]): Buildings {
@@ -90,7 +94,7 @@ export function buildBuildings(b: Build, plugFloorRadius: number, sets: { front:
     hall.push(boxAt(-hallWall, hallWall, 0, C.roof, s < 0 ? C.z0 : C.z1 - wall, s < 0 ? C.z0 + wall : C.z1));
   }
   hall.push(boxAt(-hallWall, hallWall, C.roof - 0.6, C.roof, C.z0, C.z1));
-  part(hall, 'centralHall', pale);
+  const hallMesh = part(hall, 'centralHall', pale);
   part(slabAt(C.x0, C.x1, C.floor - 1.0, C.floor, C.z0 + wall, C.z1 - wall, [[0, 0, plugFloorRadius]]), 'hallFloor', dark);
 
   // --- under the reactor: the steam distribution corridor, and the two storeys of the pressure suppression pool
@@ -122,7 +126,7 @@ export function buildBuildings(b: Build, plugFloorRadius: number, sets: { front:
     rails.push(boxAt(s * railX - 0.9, s * railX + 0.9, crane.rail, crane.rail + 1.1, bridgeZ - 3.4, bridgeZ + 3.4));
   }
   for (const e of [-1, 1]) rails.push(boxAt(-railX, railX, crane.rail + 0.2, crane.rail + 2.0, bridgeZ + e * 2.6 - 0.45, bridgeZ + e * 2.6 + 0.45));
-  part(rails, 'refuellingMachine', yellow, 'machineBridge');
+  const bridge = part(rails, 'refuellingMachine', yellow, 'machineBridge');
   const machine = new THREE.Group();
   b.buildings.add(machine);
   const mx = 3.125;
@@ -212,5 +216,5 @@ export function buildBuildings(b: Build, plugFloorRadius: number, sets: { front:
   stand(TH.x1 + 6, 0, sets[0]!.generator + 9, 2.2, 'figureOutside');
   stand(CIRCUIT.pump.x - 3.2, H.motorFloor, 0, -1.4, 'figurePumps');
 
-  return { machine };
+  return { machine, bridge, hall: hallMesh };
 }

@@ -291,6 +291,7 @@ export interface ScenarioChapter extends Checklist {
 /** A paragraph of the text that closes a scenario. */
 export interface EpilogueSection {
   heading: string;
+  /** a blank line starts a new paragraph */
   text: string;
 }
 
@@ -391,6 +392,8 @@ export interface PlantView {
   readonly choices?: ViewChoice[];
   /** short status text for the viewport */
   statusText?(): string;
+  /** true once the plant is beyond operating: the bench greys its instruments and controls */
+  lost?(): boolean;
   update(frame: FrameInfo): void;
   setThermalView(on: boolean): void;
   /** range of the thermal colour scale in deg C */

@@ -66,6 +66,7 @@ const lengthOf = (points: THREE.Vector3[]): number => {
 };
 
 export class PlantFlows {
+  private running = true;
   private readonly driven: Driven[] = [];
   private readonly channels: ChannelFlow[] = [];
   private readonly water = new THREE.Color(FLOW.coolant);
@@ -178,7 +179,16 @@ export class PlantFlows {
     this.driven.push({ path: this.add(group, points, pipe, size, colors, spacing), flow, rated, pace });
   }
 
+  /** Nothing moves any more (false), or everything moves as the simulation says. */
+  setRunning(on: boolean): void {
+    this.running = on;
+    if (on) return;
+    for (const d of this.driven) pacePath(d.path, 0, d.pace);
+    for (const ch of this.channels) for (const path of [ch.lower, ch.inside, ch.upper]) if (path) pacePath(path, 0, PACE.water);
+  }
+
   update(): void {
+    if (!this.running) return;
     for (const d of this.driven) pacePath(d.path, d.flow() / d.rated, d.pace);
 
     const picture = this.sim.picture;

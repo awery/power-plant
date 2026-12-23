@@ -75,6 +75,8 @@ export class Loop {
   feedFlow = 0;
   feedEnthalpy = 0;
   steamFlow = 0;
+  /** Steam escaping from the drums back down the pipes of burst pressure tubes, kg/s (input). */
+  backflow = 0;
 
   /** Results. Flow into the channels kg/s; pressures Pa; drum level against the gauge zero, m. */
   flow = 0;
@@ -217,7 +219,7 @@ export class Loop {
     const fed = Math.min(this.feedFlow, w);
     drum.waterOut(Math.min(w - fed, drum.waterMass / Math.max(dt, 1e-3)));
     if (this.feedFlow > fed) drum.flow(this.feedFlow - fed, this.feedEnthalpy);
-    drum.steamOut(Math.min(this.steamFlow, drum.steamMass / Math.max(dt, 1e-3)));
+    drum.steamOut(Math.min(this.steamFlow + this.backflow, drum.steamMass / Math.max(dt, 1e-3)));
     drum.step(dt);
     this.level = drum.level - DRUMS.zeroLevel;
   }
@@ -234,6 +236,9 @@ export class Loop {
       pumpFlow: Array.from(this.pumpFlow),
       downcomer: Array.from(this.downcomer.enthalpy),
       pressureSide: Array.from(this.pressureSide.enthalpy),
+      feedFlow: this.feedFlow,
+      feedEnthalpy: this.feedEnthalpy,
+      steamFlow: this.steamFlow,
     };
   }
 
@@ -248,6 +253,11 @@ export class Loop {
     this.pumpFlow.set(s.pumpFlow as number[]);
     this.downcomer.enthalpy.set(s.downcomer as number[]);
     this.pressureSide.enthalpy.set(s.pressureSide as number[]);
+    if (s.feedFlow !== undefined) {
+      this.feedFlow = s.feedFlow as number;
+      this.feedEnthalpy = s.feedEnthalpy as number;
+      this.steamFlow = s.steamFlow as number;
+    }
     this.flow = this.bank.totalFlowIn;
     this.level = this.drum.level - DRUMS.zeroLevel;
   }

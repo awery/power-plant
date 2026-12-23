@@ -17,14 +17,25 @@
 // pressures therefore share the flow according to their power, and a channel that boils harder
 // can starve itself.
 //
+// Two things beyond normal running are provided for, and switched on from outside. Fuel that has
+// broken up gives its heat straight to the water, in a fraction of a second (`contact`); the
+// steam this makes holds back the water coming in at the bottom, as long as the tube holds
+// (`choked`). And a channel whose pressure tube has burst (`breached`) no longer belongs to the
+// circuit: what the pumps send into it escapes, nothing goes up to the drum, and its fuel stands
+// in steam.
+//
 // Simplifications: no boiling in subcooled water (steam appears when the bulk reaches saturation);
 // homogeneous two-phase friction; the cladding has no heat capacity of its own; flow never
 // reverses at the inlet (check valves upstream).
 
 import { clamp } from '../../core/mathx';
-import { newSaturation, saturationAtP, steamSpecificHeat, surfaceTension, waterDensityAtEnthalpy, waterTemperature } from './water';
+import { newSaturation, saturationAtP, steamSpecificHeat, surfaceTension, waterDensityAtEnthalpy, waterEnthalpy, waterTemperature } from './water';
 
 const G0 = 9.80665;
+/** Specific heat of steam far above saturation at low pressure, J/(kg K): for the stream through a burst tube. */
+const HOT_STEAM_HEAT = 2400;
+/** Mass flux below which the steam's own rise, not the flow, sets how much of a node it fills, kg/(m2 s). */
+const STILL_FLUX = 100;
 
 export interface ChannelGeometry {
   /** Heated height, m, and the number of nodes along it. */
@@ -82,6 +93,8 @@ export class BoilingChannels {
   readonly power: Float64Array;
   /** Heat arriving in the coolant by other routes, W (input): from the moderator, from gamma rays. */
   readonly direct: Float64Array;
+  /** Broken fuel: the time in which it gives up its heat to the coolant it lies in, s; 0 for sound fuel (input). */
+  readonly contact: Float32Array;
 
   // Per channel.
   /** Mass flow in at the bottom and out at the top, kg/s. */
@@ -97,10 +110,15 @@ export class BoilingChannels {
   readonly exitEnthalpy: Float64Array;
   /** Smallest margin to the critical heat flux along the channel (critical over actual; below 1 the cladding dries out). */
   readonly dryoutMargin: Float64Array;
+  /** 1 for a channel in which broken fuel is boiling the water off faster than any can come in (input); 1 for a channel whose pressure tube has burst (input). */
+  readonly choked: Uint8Array;
+  readonly breached: Uint8Array;
 
   // Boundary pressures, Pa (inputs): at the channel inlets (upstream of the inlet loss) and where the risers end.
   pIn = 8e6;
   pOut = 7e6;
+  /** Pressure of the space the burst tubes empty into, Pa (input). */
+  pSpace = 1e5;
 
   // Totals, refreshed by step().
   totalFlowIn = 0;
@@ -115,9 +133,16 @@ export class BoilingChannels {
   /** Mean void fraction, and pressure at the bottom of the heated length, Pa. */
   meanVoid = 0;
   pBottom = 8e6;
+  /** What escapes through burst tubes: water, kg/s, the energy it carries, W, and the heat their fuel gives off, W. */
+  leak = 0;
+  leakEnergy = 0;
+  leakHeat = 0;
+  /** How many tubes have burst. */
+  breaches = 0;
 
   private readonly satTop = newSaturation();
   private readonly satBottom = newSaturation();
+  private readonly satSpace = newSaturation();
 
   constructor(
     readonly count: number,
@@ -138,6 +163,7 @@ export class BoilingChannels {
     this.regime = new Uint8Array(n);
     this.power = new Float64Array(n);
     this.direct = new Float64Array(n);
+    this.contact = new Float32Array(n);
     this.flowIn = new Float64Array(count);
     this.flowOut = new Float64Array(count);
     this.inletLoss = new Float64Array(count).fill(10);
@@ -146,6 +172,8 @@ export class BoilingChannels {
     this.exitQuality = new Float64Array(count);
     this.exitEnthalpy = new Float64Array(count);
     this.dryoutMargin = new Float64Array(count).fill(99);
+    this.choked = new Uint8Array(count);
+    this.breached = new Uint8Array(count);
   }
 
   /** Fill every channel with water at the given enthalpy, at rest and cold fuel: a starting point for settle(). */
@@ -214,9 +242,71 @@ export class BoilingChannels {
     let sumMass = 0;
     let sumVoid = 0;
     let sumInternalDrop = 0;
+    let sumLeak = 0;
+    let sumLeakEnergy = 0;
+    let sumLeakHeat = 0;
+    let breaches = 0;
+    const space = this.breaches > 0 || this.breached.some((b) => b > 0) ? saturationAtP(Math.max(this.pSpace, 5e4), this.satSpace) : null;
 
     for (let c = 0; c < count; c++) {
       const base = c * nodes;
+      if (space && this.breached[c]) {
+        // --- a burst tube: the water sent in at the bottom escapes as it comes, at the pressure of
+        // the space outside. It flashes, and passes the fuel as wet steam and then as hot steam,
+        // taking what heat it can carry: it cannot leave hotter than the fuel it passed.
+        breaches++;
+        const hIn = this.inletEnthalpy[c]!;
+        const rhoIn = waterDensityAtEnthalpy(hIn);
+        const dp = this.pIn - space.p;
+        const wLeak = dp > 0 ? area * Math.sqrt((2 * rhoIn * dp) / this.inletLoss[c]!) : 0;
+        const film = Math.max(150, g.htcFilm * Math.pow(Math.max(wLeak, 1e-3) / area / g.htcMassFlux, 0.8)) * heated;
+        const hfg = space.hg - space.hf;
+        let heat = 0;
+        let h = hIn;
+        for (let k = 0; k < nodes; k++) {
+          const i = base + k;
+          const tFuel = this.fuelT[i]!;
+          const tau = this.contact[i]!;
+          const tCool = h < space.hf ? Math.min(space.t, waterTemperature(h)) : h > space.hg ? space.t + (h - space.hg) / HOT_STEAM_HEAT : space.t;
+          // sound fuel is cooled through its cladding by the steam passing; broken fuel lies in it
+          const gOut = tau > 0 ? cFuel / tau : (gFuel * film) / (gFuel + film);
+          let tFuelNew = (cFuel * invDt * tFuel + this.power[i]! + gOut * tCool) / (cFuel * invDt + gOut);
+          let toCoolant = gOut * (tFuelNew - tCool);
+          // what the stream can take before it is as hot as the fuel would be without it
+          const tAlone = tFuel + (this.power[i]! * dt) / cFuel;
+          const hAtFuel = tAlone > space.t ? space.hg + HOT_STEAM_HEAT * (tAlone - space.t) : waterEnthalpy(tAlone);
+          const room = wLeak * (hAtFuel - h);
+          const limited = toCoolant > 0 ? Math.min(toCoolant, Math.max(0, room)) : Math.max(toCoolant, Math.min(0, room));
+          if (limited !== toCoolant) {
+            toCoolant = limited;
+            tFuelNew = tAlone - (toCoolant * dt) / cFuel;
+          }
+          const given = toCoolant + this.direct[i]!;
+          if (wLeak > 1e-6) h += given / wLeak;
+          this.fuelT[i] = tFuelNew;
+          this.claddingT[i] = tau > 0 ? tCool : tFuelNew - toCoolant / gFuel;
+          this.heatFlux[i] = toCoolant / heated;
+          this.regime[i] = DRY;
+          this.enthalpy[i] = h;
+          this.quality[i] = clamp((h - space.hf) / hfg, 0, 1);
+          this.void[i] = 1;
+          this.density[i] = space.rhog;
+          this.coolantT[i] = tCool;
+          heat += given;
+          sumVoid += 1;
+          sumMass += space.rhog * volume;
+        }
+        this.flowIn[c] = wLeak;
+        this.flowOut[c] = 0;
+        this.exitQuality[c] = clamp((h - space.hf) / hfg, 0, 1);
+        this.exitEnthalpy[c] = h;
+        this.dryoutMargin[c] = 0;
+        sumIn += wLeak;
+        sumLeak += wLeak;
+        sumLeakEnergy += wLeak * this.inletEnthalpy[c]!;
+        sumLeakHeat += heat;
+        continue;
+      }
       let w = this.flowIn[c]!;
       const flux = Math.max(w, 1e-3) / area;
       const fluxK = clamp(flux, 200, 5000) / 1000;
@@ -276,8 +366,33 @@ export class BoilingChannels {
             regime = WETTED;
           }
         }
-        const tFuelNew = (cFuel * invDt * tFuel + this.power[i]! + gFuel * tClad) / (cFuel * invDt + gFuel);
-        const toCoolant = gFuel * (tFuelNew - tClad);
+        let tFuelNew: number;
+        let toCoolant: number;
+        const tau = this.contact[i]!;
+        const mOld = this.density[i]! * volume;
+        if (tau > 0) {
+          // broken fuel: no cladding between it and whatever fills the channel
+          const sink = Math.max(tSat, tCool);
+          const gDirect = cFuel / tau;
+          tFuelNew = (cFuel * invDt * tFuel + this.power[i]! + gDirect * sink) / (cFuel * invDt + gDirect);
+          toCoolant = gDirect * (tFuelNew - sink);
+          // No more than brings what is in the node, and what passes through it in the step, to
+          // the temperature the fuel would have without it: a node full of steam holds a
+          // thousandth of the heat the fuel does, and would otherwise be heated past the fuel.
+          const tAlone = tFuel + (this.power[i]! * dt) / cFuel;
+          const hAtFuel = tAlone > tSat ? hg + cpSteam * (tAlone - tSat) : waterEnthalpy(tAlone);
+          const room = mOld * invDt * (hAtFuel - hOld) + w * (hAtFuel - hBelow) - this.direct[i]!;
+          const limited = toCoolant > 0 ? Math.min(toCoolant, Math.max(0, room)) : Math.max(toCoolant, Math.min(0, room));
+          if (limited !== toCoolant) {
+            toCoolant = limited;
+            tFuelNew = tAlone - (toCoolant * dt) / cFuel;
+          }
+          tClad = sink;
+          regime = DRY;
+        } else {
+          tFuelNew = (cFuel * invDt * tFuel + this.power[i]! + gFuel * tClad) / (cFuel * invDt + gFuel);
+          toCoolant = gFuel * (tFuelNew - tClad);
+        }
         this.fuelT[i] = tFuelNew;
         this.claddingT[i] = tClad;
         this.heatFlux[i] = toCoolant / heated;
@@ -286,7 +401,6 @@ export class BoilingChannels {
         sumHeat += heat;
 
         // --- coolant: enthalpy carried in from below, heat added
-        const mOld = this.density[i]! * volume;
         const h = (mOld * invDt * hOld + w * hBelow + heat) / (mOld * invDt + w + 1e-12);
         let x = 0;
         let alpha = 0;
@@ -304,21 +418,28 @@ export class BoilingChannels {
         } else {
           x = (h - hf) / (hg - hf);
           const volumetric = x / rhog + (1 - x) / rhof;
-          alpha = x / rhog / ((1 + 0.12 * (1 - x)) * volumetric + (drift * (1 - x)) / flux);
+          // the flux at this level, not at the inlet: a channel choked at the bottom still has steam rising in it
+          alpha = x / rhog / ((1 + 0.12 * (1 - x)) * volumetric + (drift * (1 - x)) / Math.max(w / area, STILL_FLUX));
           if (alpha > 0.9999) alpha = 0.9999;
           rho = alpha * rhog + (1 - alpha) * rhof;
           rhoFriction = 1 / volumetric;
         }
         this.enthalpy[i] = h;
         this.quality[i] = h <= hf ? (h - hf) / (hg - hf) : x;
-        this.void[i] = alpha;
-        this.density[i] = rho;
         this.coolantT[i] = h < hf ? waterTemperature(h) : h > hg ? tSat + (h - hg) / cpSteam : tSat;
 
-        // what the node no longer holds leaves at the top
-        const mNew = rho * volume;
-        w -= (mNew - mOld) * invDt;
-        if (w < 0) w = 0;
+        // what the node no longer holds leaves at the top; a node that would take in more than
+        // arrives (steam collapsing with nothing coming from below) fills only as fast as that
+        let mNew = rho * volume;
+        const taken = (mNew - mOld) * invDt;
+        if (taken > w) {
+          mNew = mOld + w * dt;
+          rho = mNew / volume;
+          if (rho < rhof && rho > rhog) alpha = (rhof - rho) / (rhof - rhog);
+          w = 0;
+        } else w -= taken;
+        this.void[i] = alpha;
+        this.density[i] = rho;
         hBelow = h;
         weight += rho * G0 * dz;
         friction += kNode / rhoFriction;
@@ -349,6 +470,8 @@ export class BoilingChannels {
       const push = this.pIn - this.pOut - weight - riser + inertia * wOld;
       let wNew = push > 0 ? (-inertia + Math.sqrt(inertia * inertia + 4 * resistance * push)) / (2 * resistance) : 0;
       if (relax < 1) wNew = wOld + relax * (wNew - wOld);
+      // broken fuel boiling the channel dry: the pressure it makes shuts the check valve below
+      if (this.choked[c]) wNew = 0;
       this.flowIn[c] = wNew;
       sumIn += wNew;
       // pressure at the bottom of the heated length: outlet pressure plus everything above it
@@ -362,6 +485,10 @@ export class BoilingChannels {
     this.heatToCoolant = sumHeat;
     this.mass = sumMass;
     this.meanVoid = sumVoid / (count * nodes);
-    this.pBottom = this.pOut + sumInternalDrop / count;
+    if (count > breaches) this.pBottom = this.pOut + sumInternalDrop / (count - breaches);
+    this.leak = sumLeak;
+    this.leakEnergy = sumLeakEnergy;
+    this.leakHeat = sumLeakHeat;
+    this.breaches = breaches;
   }
 }

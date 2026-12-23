@@ -151,7 +151,8 @@ export const CONTROLS: ControlSpec[] = [
 
   // --- steam
   { id: 'pressureSet', label: 'Drum pressure setpoint', kind: 'slider', group: 'pressure', default: d.pressureSet!, min: 5.5e6, max: 7.2e6, step: 0.01e6, quantity: 'pressure', hint: 'Pressure the turbines hold in the drum separators.' },
-  { id: 'bypassAuto', label: 'Bypass to condensers', kind: 'toggle', group: 'pressure', default: d.bypassAuto!, states: ['MANUAL', 'AUTO'], hint: `BRU-K: steam past the turbines, straight to the condensers. On AUTO the valves open above ${(STEAM.bypassOpens / 1e6).toFixed(2)} MPa.` },
+  { id: 'bypassAuto', label: 'Bypass to condensers', kind: 'toggle', group: 'pressure', default: d.bypassAuto!, states: ['MANUAL', 'AUTO'], hint: 'BRU-K: steam past the turbines, straight to the condensers. On AUTO the valves open above the pressure set below.' },
+  { id: 'bypassSet', label: 'Bypass opens above', kind: 'slider', group: 'pressure', default: d.bypassSet!, min: 5.5e6, max: 7.3e6, step: 0.01e6, quantity: 'pressure', hint: `Pressure above which the bypass valves open on AUTO: ${(STEAM.bypassOpens / 1e6).toFixed(2)} MPa in normal running, a little above what the turbines hold. With no turbine taking steam, this is what holds the pressure.` },
   { id: 'bypassManual', label: 'Bypass (manual)', kind: 'slider', group: 'pressure', default: d.bypassManual!, min: 0, max: 1, step: 0.01, quantity: 'percent', hint: 'Opening of the bypass valves when they are on MANUAL.' },
   ...turbineControls(7),
   ...turbineControls(8),
@@ -193,7 +194,7 @@ export const CONTROLS: ControlSpec[] = [
     group: 'modifications',
     default: d.modRods!,
     states: ['AS BUILT', 'REDESIGNED'],
-    hint: 'AS BUILT: a withdrawn rod leaves 1.25 m of water under its graphite displacer, and its first movement into the core replaces that water by graphite. REDESIGNED: the displacer reaches the bottom of the core and no water is left to displace. The core is kept as critical as it was when the rods are exchanged.',
+    hint: 'AS BUILT: a withdrawn rod leaves 1.25 m of water under its graphite displacer, and its first movement into the core replaces that water by graphite. REDESIGNED: the displacer reaches the bottom of the core and no water is left to displace. The core is kept as critical as it was when the rods are exchanged, but its power sits elsewhere along the height at once: under power the exchange is a jolt, and at full power the way back to the rods of 1986 can end with the protection shutting the reactor down.',
   },
   {
     id: 'modFast',
@@ -304,6 +305,7 @@ export const ANNUNCIATORS: AnnunciatorSpec[] = [
   { id: 'levelLow', label: 'DRUM LEVEL LOW', level: 'alert', hint: 'A drum separator level is below -600 mm.', active: (o) => Math.min(o.level1!, o.level2!) < DRUMS.lowLevelTrip },
   { id: 'levelHigh', label: 'DRUM LEVEL HIGH', level: 'alert', hint: 'A drum separator level is above its limit.', active: (o) => Math.max(o.level1!, o.level2!) > DRUMS.highLevelTrip },
   { id: 'pressureHigh', label: 'DRUM PRESSURE HIGH', level: 'alert', hint: 'Drum pressure above the protection setting.', active: (o) => Math.max(o.drumPressure1!, o.drumPressure2!) > DRUMS.highPressureTrip },
+  { id: 'space', label: 'PRESSURE IN REACTOR SPACE', level: 'alert', hint: 'The sealed space round the graphite is above its pressure: a fuel channel has burst inside it.', active: (o) => o['trip.space']! > 0.5 },
   { id: 'feed', label: 'FEEDWATER LOW', level: 'warn', hint: 'Feedwater flow is less than half the steam flow.', active: (o) => o['trip.feedLow']! > 0.5 },
   { id: 'cavitation', label: 'PUMP CAVITATION', level: 'alert', hint: 'The water at the suction of the circulation pumps is too near boiling for the flow they are giving.', active: (o) => Math.min(o.cavitationMargin1!, o.cavitationMargin2!) < 0 },
   { id: 'pumps', label: 'CIRCULATION PUMP OFF', level: 'warn', hint: 'Fewer than three pumps are running in one of the loops.', active: (o) => [1, 2].some((l) => [1, 2, 3, 4].filter((i) => o[`mcpSpeed${l}${i}`]! > 0.7 * PUMPS.speed).length < 3) },

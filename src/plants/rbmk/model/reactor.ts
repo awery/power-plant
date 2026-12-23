@@ -1,13 +1,20 @@
 // The reactor's own structures: what the graphite stands on, what closes it in and what shields
 // it. The core itself (columns, channels, rods) is drawn by view/core3d.ts.
 
+import type * as THREE from 'three';
 import { merge, v3 } from '../../../core/geom';
 import type { Build, Temp } from './build';
 import { TEMP } from './build';
 import { REACTOR } from './site';
 import { boxAt, drumAt, ringAt } from './solids';
 
-export function buildReactor(b: Build): void {
+export interface Reactor {
+  /** the upper plate and the shroud: what an explosion in the reactor space throws off first */
+  upperPlate: THREE.Mesh;
+  shroud: THREE.Mesh;
+}
+
+export function buildReactor(b: Build): Reactor {
   const R = REACTOR;
   const { rig } = b;
 
@@ -65,6 +72,7 @@ export function buildReactor(b: Build): void {
   rig.tag(v3(0, R.coreTop + 0.2, R.stackRadius + 0.4), 'core', 'core', 'Reactor core');
   rig.tag(v3(-5.5, R.upperPlate.top + 0.6, 6.2), 'upperPlate');
   rig.tag(v3(-5.5, R.lowerPlate.bottom - 0.5, 6.2), 'lowerPlate');
+  return { upperPlate: upper, shroud };
 }
 
 /** Heights between which the side walls of the vault are open: for the lower water lines, and for the steam-water lines. */

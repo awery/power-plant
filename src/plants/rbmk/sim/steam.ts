@@ -216,9 +216,10 @@ export class SteamSystem {
   // --- commands (inputs)
   /** Pressure the turbines hold in the drums, Pa. */
   pressureSet: number = CIRCUIT.drumPressure;
-  /** Bypass valves on automatic; or held at `bypassManual`. */
+  /** Bypass valves on automatic, opening above `bypassSet` (Pa); or held at `bypassManual`. */
   bypassAuto = true;
   bypassManual = 0;
+  bypassSet: number = STEAM.bypassOpens;
   /** Pressure below which a turbine trips, Pa (the staff could change it, and did). */
   lowPressureTrip: number = STEAM.lowPressureTrip;
   /** Cooling water temperature, C. */
@@ -287,7 +288,7 @@ export class SteamSystem {
     // bypass to the condensers: opens above its set pressure, if the condenser can take it
     for (const unit of this.units) {
       const usable = unit.condenser.pressure < TURBINE.vacuumTrip && unit.cooling > 0.1;
-      const asked = !usable ? 0 : this.bypassAuto ? Math.min(1, Math.max(0, (pDrum - STEAM.bypassOpens) / STEAM.bypassSpan)) : this.bypassManual;
+      const asked = !usable ? 0 : this.bypassAuto ? Math.min(1, Math.max(0, (pDrum - this.bypassSet) / STEAM.bypassSpan)) : this.bypassManual;
       const wanted = Math.max(asked, unit.bypassJammed);
       const step = 0.5 * dt;
       unit.bypass += Math.min(step, Math.max(-step, wanted - unit.bypass));
@@ -362,6 +363,7 @@ export class SteamSystem {
       pressureSet: this.pressureSet,
       bypassAuto: this.bypassAuto,
       bypassManual: this.bypassManual,
+      bypassSet: this.bypassSet,
       lowPressureTrip: this.lowPressureTrip,
       coolingWater: this.coolingWater,
       headerPressure: this.headerPressure,
@@ -375,6 +377,7 @@ export class SteamSystem {
     this.pressureSet = Number(s.pressureSet);
     this.bypassAuto = Boolean(s.bypassAuto);
     this.bypassManual = Number(s.bypassManual);
+    this.bypassSet = Number(s.bypassSet ?? STEAM.bypassOpens);
     this.lowPressureTrip = Number(s.lowPressureTrip);
     this.coolingWater = Number(s.coolingWater);
     this.headerPressure = Number(s.headerPressure);

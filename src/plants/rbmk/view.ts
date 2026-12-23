@@ -10,6 +10,7 @@ import { Build, TEMP } from './model/build';
 import { buildBuildings, type Buildings } from './model/buildings';
 import { buildCircuit, type Circuit } from './model/circuit';
 import { buildReactor } from './model/reactor';
+import { Wreck } from './model/wreck';
 import { CIRCUIT, GROUND, REACTOR, SITE, TURBINE_HALL } from './model/site';
 import { buildSteamPlant, type SteamPlant } from './model/steam';
 import { DRUMS, PUMPS } from './params';
@@ -18,6 +19,9 @@ import type { RbmkPlant } from './plant';
 import { CORE_FIELDS, Core3d, type CoreField, PLUG_FLOOR_RADIUS } from './view/core3d';
 import { PlantFlows } from './view/flows';
 import { RbmkHud } from './view/hud';
+
+/** The white at the end: seconds it holds, and seconds it takes to clear. */
+const WHITE = { hold: 0.7, fade: 3.5 };
 
 export class RbmkView implements PlantView {
   readonly root = new THREE.Group();
@@ -48,9 +52,17 @@ export class RbmkView implements PlantView {
   private readonly buildings: Buildings;
   private readonly overlay: RbmkHud;
   private readonly flows: PlantFlows;
+  private readonly wreck: Wreck;
+  /** a sheet of white over the page for the moment the reactor is lost */
+  private readonly flash = document.createElement('div');
+  /** seconds of real time since it was lost; -1 while it stands */
+  private sinceLost = -1;
   /** how far each pump and each turbine has turned, rad */
   private readonly pumpAngle: number[];
   private readonly turbineAngle: number[];
+  private white = 0;
+  /** `?wreck` in the address shows the unit wrecked from the start: for looking at the model of the wreck */
+  private readonly preview = new URLSearchParams(location.search).has('wreck');
 
   constructor(
     ctx: BenchContext,
@@ -65,10 +77,19 @@ export class RbmkView implements PlantView {
     this.core = new Core3d(ctx, sim);
     this.core.thermalRange = this.thermalRange;
     b.plant.add(this.core.group);
-    buildReactor(b);
+    const reactor = buildReactor(b);
     this.circuit = buildCircuit(b);
     this.steam = buildSteamPlant(b);
     this.buildings = buildBuildings(b, PLUG_FLOOR_RADIUS - 0.1, this.steam.turbines);
+    this.wreck = new Wreck(b, {
+      upperPlate: reactor.upperPlate,
+      shroud: reactor.shroud,
+      core: this.core.group,
+      hall: this.buildings.hall,
+      machine: this.buildings.machine,
+      bridge: this.buildings.bridge,
+      steamWaterLines: this.circuit.steamWaterLines,
+    });
 
     const where = sections(sim);
     this.cutPresets = presets(where);
@@ -100,10 +121,33 @@ export class RbmkView implements PlantView {
 
     this.overlay = new RbmkHud(sim);
     this.hud = this.overlay.el;
+    this.flash.className = 'whiteout';
+    document.body.append(this.flash);
   }
 
   update(frame: FrameInfo): void {
     const o = this.sim.outputs;
+    // --- the reactor destroyed: a moment of white, and then what was left
+    const lost = (o.destroyed ?? 0) > 0 || this.preview;
+    if (lost !== this.sinceLost >= 0) {
+      // (a state loaded as lost, or one put back, changes without the white)
+      const seen = lost && !frame.paused && this.sim.time - (o.destroyedAt ?? -1e9) < 5;
+      this.sinceLost = lost ? (seen ? 0 : WHITE.hold + WHITE.fade) : -1;
+      if (!seen) this.wreck.set(lost);
+      this.flows.setRunning(!lost);
+      this.overlay.setLost(lost);
+    }
+    if (this.sinceLost >= 0 && this.sinceLost < WHITE.hold + WHITE.fade) {
+      this.sinceLost += frame.dtReal;
+      if (this.sinceLost >= WHITE.hold) this.wreck.set(true);
+    }
+    const white = this.sinceLost < 0 ? 0 : this.sinceLost < WHITE.hold ? 1 : Math.max(0, 1 - (this.sinceLost - WHITE.hold) / WHITE.fade);
+    if (white !== this.white) {
+      this.white = white;
+      this.flash.style.opacity = white.toFixed(3);
+      this.flash.style.display = white > 0 ? 'block' : 'none';
+    }
+    if (lost) return;
     this.core.units = frame.units;
     this.core.update();
     this.flows.update();
@@ -125,8 +169,13 @@ export class RbmkView implements PlantView {
     this.overlay.update(frame);
   }
 
+  lost(): boolean {
+    return (this.sim.outputs.destroyed ?? 0) > 0;
+  }
+
   statusText(): string {
     const o = this.sim.outputs;
+    if ((o.destroyed ?? 0) > 0) return 'The reactor is destroyed';
     return `${((o.power ?? 0) / 1e6).toFixed(0)} MW thermal · ${((o.gross ?? 0) / 1e6).toFixed(0)} MW electric`;
   }
 
@@ -142,6 +191,7 @@ export class RbmkView implements PlantView {
       if (m.isMesh) m.geometry.dispose();
     });
     this.kit.dispose();
+    this.flash.remove();
     this.stop();
   }
 }

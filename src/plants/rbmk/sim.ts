@@ -23,6 +23,7 @@ import { CorePicture } from './picture';
 import type { RbmkPlant } from './plant';
 import { Loop, type Supply } from './sim/circuit';
 import { GRAPHITE_WARP, RbmkCore } from './sim/core';
+import { Damage, type DamageEvent } from './sim/damage';
 import { Electrical } from './sim/electrical';
 import { Feedwater, HEATING_CAPACITY } from './sim/feedwater';
 import { RodAssist } from './sim/operator';
@@ -34,6 +35,9 @@ import { SteamSystem } from './sim/steam';
 const NONE: Supply = { frequency: 0, voltage: 0 };
 /** Longest step of the quick things, s. */
 const STEP = 0.05;
+/** Fuel enthalpy, cal/g, above which the steps are cut to FINE_STEP seconds (fuel at full power holds well under 100). */
+const FINE_ENTHALPY = 150;
+const FINE_STEP = 0.002;
 /** Time-lapse is refused for this long after a protection has acted, s. */
 const SETTLE = 40;
 /** The graphite counts as settled within this of its steady temperature, K (mean over the core). */
@@ -47,6 +51,7 @@ const GRAPHITE_SETTLED = 2;
 /** The "AZ-5 at first" figure is worked out again this often, s of the plant's clock. */
 const PREVIEW_EVERY = 0.2;
 const SHAPE_QUICK = 0.02;
+const SHAPE_RUNAWAY = 0.002;
 const SHAPE_QUIET = 0.1;
 const SHAPE_LAPSE = 0.25;
 
@@ -57,6 +62,9 @@ export interface LoadReport {
   /** Whether the state was saved with the figures now in params.ts. */
   current: boolean;
 }
+
+/** The figures that still mean something once the reactor is destroyed. */
+const AFTERWARDS = new Set(['destroyed', 'destroyedAt', 'plateLifted', 'burstTubes', 'brokenFuel', 'scatteredFuel', 'fuelEnthalpy', 'spacePressure', 'peakPower', 'burstEnergy', 'warp']);
 
 export class RbmkSim implements PlantSim, RbmkPlant {
   readonly inputs: Record<string, number> = { ...INPUT_DEFAULTS };
@@ -74,6 +82,10 @@ export class RbmkSim implements PlantSim, RbmkPlant {
   readonly feed = new Feedwater();
   readonly electrical = new Electrical();
   readonly protection = new Protection();
+  /** the readings have been put out, the reactor being destroyed */
+  private blanked = false;
+  readonly damage = new Damage(this.core);
+  private readonly damageEvents: DamageEvent[] = [];
 
   /** Time-lapse asked for when step() is not told a scale (headless runs), and the factor in force now. */
   timeLapse = 1;
@@ -98,6 +110,8 @@ export class RbmkSim implements PlantSim, RbmkPlant {
   private readonly faultWas: Record<string, boolean> = {};
   private stuckRods: number[] | null = null;
   blockedChannel = -1;
+  /** Fuel channel whose pressure tube the fault has burst; -1 when none. */
+  burstChannel = -1;
   /**
    * The margin as the unit's computer last gave it: the figure, the moment of the readings it
    * was worked out from, and when a calculation under way will be ready (-1: none asked for).
@@ -126,7 +140,11 @@ export class RbmkSim implements PlantSim, RbmkPlant {
   // The bench's side
 
   setInput(id: string, value: number): void {
-    if (id in this.inputs) this.inputs[id] = value;
+    if (!(id in this.inputs)) return;
+    this.inputs[id] = value;
+    // a feed valve moved by hand is no longer being held to a flow by the scripted hand
+    if (id === 'feedValve1') this.inputs.feedHold1 = -1;
+    else if (id === 'feedValve2') this.inputs.feedHold2 = -1;
   }
 
   trigger(id: string): void {
@@ -194,6 +212,12 @@ export class RbmkSim implements PlantSim, RbmkPlant {
    * at: above 4 the slow processes are speeded up instead of everything being computed faster.
    */
   step(dt: number, budgetMs?: number, scale?: number): number {
+    if (this.damage.destroyed) {
+      // nothing left to follow: only the clock goes on
+      this.time += dt;
+      this.publish();
+      return dt;
+    }
     const started = budgetMs ? performance.now() : 0;
     const asked = scale === undefined ? this.timeLapse : scale > 4 ? scale : 1;
     this.asked = asked;
@@ -204,6 +228,10 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     while (covered < dt - 1e-9) {
       this.warp = this.chooseWarp(asked);
       let h = Math.min(longest, this.core.kinetics.suggestedStep(0.05, STEP));
+      // While fuel is breaking up the damage goes by timers of hundredths of a second and the
+      // steam it makes feeds straight back: steps short enough for the outcome not to hang on them.
+      const d = this.damage;
+      if (!d.destroyed && (d.enthalpy > FINE_ENTHALPY || (d.brokenNodes > 0 && this.core.thermalPower > CORE.thermalPower))) h = Math.min(h, FINE_STEP);
       const left = (dt - covered) / this.warp;
       if (left < h - 1e-9) {
         if (this.wholeSteps) break;
@@ -212,6 +240,7 @@ export class RbmkSim implements PlantSim, RbmkPlant {
       this.advance(h);
       stepped = true;
       covered += h * this.warp;
+      if (this.damage.destroyed) break;
       if (budgetMs && performance.now() - started > budgetMs) break;
     }
     if (stepped || !this.wholeSteps) this.publish();
@@ -288,7 +317,7 @@ export class RbmkSim implements PlantSim, RbmkPlant {
   private chooseWarp(asked: number): number {
     if (asked <= 1) return 1;
     const core = this.core;
-    if (core.rods.scram || this.protection.quiet < SETTLE || this.protection.setback) return 1;
+    if (core.rods.scram || this.protection.quiet < SETTLE || this.protection.setback || this.damage.burstTubes > 0) return 1;
     if (Math.abs(core.kinetics.rate) > 0.02) return 1;
     let most = asked;
     // the graphite is only ever hurried so far (it feeds the quick instabilities of the power's shape): beyond that it must already be where it belongs
@@ -308,6 +337,14 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     this.applyFaults();
     this.applyInputs();
     const { core, loops, steam, feed, electrical } = this;
+    // a hand on a feed valve, turning it until the flow is the one wanted (wide open the valve passes some 1,100 kg/s)
+    for (let i = 0; i < 2; i++) {
+      const wanted = this.inputs[`feedHold${i + 1}`]!;
+      if (wanted < 0 || feed.auto[i]) continue;
+      const id = `feedValve${i + 1}`;
+      const turned = this.inputs[id]! + (0.5 * Math.min(2, h * this.warp) * (wanted - feed.flow[i]!)) / 1100;
+      this.inputs[id] = feed.manual[i] = Math.min(1, Math.max(0, turned));
+    }
 
     electrical.step(steam.units, (text) => say(text, 'warn'));
     loops.forEach((loop, l) => loop.before(h, (i) => (this.inputs[`mcp${l + 1}${i + 1}`]! > 0 ? electrical.supply[ELECTRICAL.pumpBus[(l + 1) * 10 + i + 1]!]! : NONE)));
@@ -317,8 +354,10 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     core.warp = this.warp;
     steam.warp = this.warp;
     // quick while the power is on the move or the protection is driving the rods in; once they are in, the shape has all the time it wants
-    const quick = Math.abs(core.kinetics.rate) > 0.02 || (core.rods.scram && core.rods.moving);
-    core.kinetics.minShapeInterval = quick ? SHAPE_QUICK : this.warp > 4 ? SHAPE_LAPSE : SHAPE_QUIET;
+    const rate = Math.abs(core.kinetics.rate);
+    const quick = rate > 0.02 || (core.rods.scram && core.rods.moving);
+    // (and when the power is running away, as often as it takes for the shape to keep up with it)
+    core.kinetics.minShapeInterval = quick ? Math.max(SHAPE_RUNAWAY, Math.min(SHAPE_QUICK, 0.1 / rate)) : this.warp > 4 ? SHAPE_LAPSE : SHAPE_QUIET;
     if (this.blockedChannel >= 0) {
       // the blockage is put in for the step and taken out again, so that a state saved meanwhile is that of a sound core
       const sound = core.inletLoss(this.blockedChannel);
@@ -326,6 +365,14 @@ export class RbmkSim implements PlantSim, RbmkPlant {
       core.step(h);
       core.setInletLoss(this.blockedChannel, sound);
     } else core.step(h);
+
+    // what the heat has done to the fuel and the tubes, if anything
+    const damage = this.damage;
+    damage.step(h, this.time + h * this.warp, [loops[0].drum.pressure, loops[1].drum.pressure], this.damageEvents);
+    for (const e of this.damageEvents) this.say(e.text, e.level);
+    this.damageEvents.length = 0;
+    loops[0].backflow = damage.backflow[0]!;
+    loops[1].backflow = damage.backflow[1]!;
 
     // condensers are cooled, and their condensate returned, while a section of that turbine's has supply
     steam.units.forEach((unit, g) => {
@@ -414,6 +461,16 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     // one fuel channel: the one that is carrying most when the fault comes
     if (!f.channelBlocked) this.blockedChannel = -1;
     else if (this.blockedChannel < 0) this.blockedChannel = core.peakChannel;
+    // a pressure tube: it bursts where the power is highest, and is whole again when the fault is taken back
+    if (f.tubeRupture) {
+      if (this.burstChannel < 0) {
+        this.burstChannel = core.peakChannel;
+        this.damage.burst(this.burstChannel);
+      }
+    } else if (this.burstChannel >= 0) {
+      this.damage.mend(this.burstChannel);
+      this.burstChannel = -1;
+    }
   }
 
   /** The `count` manual and emergency rods standing nearest a point of the core (metres from its axis). */
@@ -500,6 +557,7 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     steam.pressureSet = inputs.pressureSet!;
     steam.bypassAuto = inputs.bypassAuto! > 0;
     steam.bypassManual = inputs.bypassManual!;
+    steam.bypassSet = inputs.bypassSet!;
     steam.lowPressureTrip = inputs.lowPressureTrip!;
     steam.coolingWater = inputs.coolingWater!;
 
@@ -544,7 +602,27 @@ export class RbmkSim implements PlantSim, RbmkPlant {
 
   private publish(): void {
     const o = this.outputs;
-    const { core, loops, steam, feed, electrical, protection, regulators } = this;
+    const { core, loops, steam, feed, electrical, protection, regulators, damage } = this;
+    o.destroyed = damage.destroyed ? 1 : 0;
+    o.plateLifted = damage.lifted ? 1 : 0;
+    o.burstTubes = damage.burstTubes;
+    o.brokenFuel = damage.brokenNodes / core.fission.length;
+    o.scatteredFuel = damage.fuelLost;
+    o.fuelEnthalpy = damage.enthalpy;
+    o.spacePressure = damage.spacePressure;
+    o.peakPower = damage.peakPower;
+    o.burstEnergy = damage.burstEnergy;
+    o.destroyedAt = damage.destroyedAt;
+    // with the reactor gone there is nothing left to read: every other figure falls to nothing, and stays there
+    if (damage.destroyed) {
+      if (!this.blanked) {
+        this.blanked = true;
+        for (const key in o) if (!AFTERWARDS.has(key)) o[key] = 0;
+        o.fuelEnthalpy = damage.peakEnthalpy;
+      }
+      return;
+    }
+    this.blanked = false;
     core.updateBalance();
     const beta = NEUTRONICS.beta;
     o.power = core.thermalPower;
@@ -679,6 +757,9 @@ export class RbmkSim implements PlantSim, RbmkPlant {
     let readings: Record<string, number> | null = null;
     this.events = [];
     this.warp = 1;
+    this.damage.reset();
+    this.burstChannel = -1;
+    this.loops.forEach((l) => (l.backflow = 0));
     for (const id of Object.keys(this.faults)) this.faults[id] = false;
     this.applyFaults();
     // the plant keeps the rods it has been given: the state is taken up with them

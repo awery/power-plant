@@ -208,4 +208,34 @@ export const PARTS: Record<string, PartText> = {
     description: 'The ventilation stack of units 3 and 4, its top 150 m above the ground. It came through the accident and stood until it was taken down in 2013 and 2014 to make room for the new confinement.',
   },
   figure: { name: 'A person, for scale', system: 'Buildings', description: '1.75 m tall.' },
+
+  // --- the unit after the explosions
+  wreckPlate: {
+    name: 'Upper plate, where it came to rest',
+    system: 'After the accident',
+    description:
+      'The pressure in the reactor space threw the upper plate up with everything that hung from it: 17 m across, and with its channels and pipes some 2,000 tonnes. It came down on its edge in the mouth of the reactor well, about 15 degrees from the vertical, the stubs of the channels still on it. It stands so today inside the shelter.',
+  },
+  wreckCore: {
+    name: 'Reactor well',
+    system: 'After the accident',
+    description:
+      'Where the core stood. About a quarter of the graphite and a few per cent of the fuel were thrown out of the building (the 1986 estimate for the fuel was 3 to 4 %; later work puts it nearer 1.5 %). Most of what stayed did not stay in place: in the days that followed, fuel melted with the materials round it and ran down into the rooms beneath. What is drawn here is an outline, not a survey.',
+  },
+  wreckHall: {
+    name: 'Central hall',
+    system: 'After the accident',
+    description: 'The roof of the central hall and much of its walls were destroyed, most of all on the side away from the turbine hall. How much of each wall is drawn standing is a guess.',
+  },
+  wreckMachine: {
+    name: 'Refuelling machine',
+    system: 'After the accident',
+    description: 'The refuelling machine and the crane of the hall fell.',
+  },
+  wreckDebris: {
+    name: 'Graphite and fuel thrown out',
+    system: 'After the accident',
+    description:
+      'Blocks of graphite and fragments of fuel were found on the roofs round the reactor and on the ground beside the building. They set the roofs alight; the largest fires on the roof of the turbine hall were out by about 02:10 and those on the reactor building under control by about 02:30. Where each block lies here is drawn, not known.',
+  },
 };

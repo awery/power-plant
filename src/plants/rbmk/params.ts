@@ -157,11 +157,20 @@ export const NEUTRONICS = {
 
   /**
    * k-infinity of a fuel cell without xenon, at reference conditions, against burn-up b in
-   * MWd/kg: k0 - k1 * b. The slope is that of 2 % fuel burnt to 20 MWd/kg (U86 P1 p. 7); the
-   * level is fitted so that the reference core is critical with an operating reactivity margin
-   * of about 30 rods (I7 Annex II p. 105: 26 to 30 at rated power).
+   * MWd/kg: k0 - k1 * b. The slope is that of 2 % fuel burnt to 20 MWd/kg (U86 P1 p. 7). The
+   * level is fitted, to the fourth figure, on two things at once: that the reference core is
+   * critical with an operating reactivity margin of about 30 rods (I7 Annex II p. 105: 26 to 30
+   * at rated power; 31 on record for 01:06 on 25 April 1986), and that a day later, with the
+   * xenon of that day in it, the same core is held at 200 MW with hardly any reactivity to
+   * spare, as the record of 26 April has it (nearly every rod at the top, some 35 m of rod in
+   * the core in all). The second decides the night: a rod standing more than 1.25 m in has
+   * no water left under its displacer, and adds nothing when the protection acts. With half
+   * a part in a thousand more (1.2503) some 47 m of rod are in at 01:23, the protection begins
+   * by adding 0.8 to 0.9 of beta, and whether that destroys the reactor hangs on the last
+   * movements of the operator's hand; with half a part less (1.2493) 26 m are in, and the
+   * power is harder to hold level along the height through the day of the 25th.
    */
-  kFresh: 1.25,
+  kFresh: 1.2498,
   kSlope: 0.012,
   /** Mean burn-up of the core in April 1986, MWd/kg. U86 P1 2; I7 Annex II p. 107. */
   burnup: 10.3,
@@ -219,6 +228,15 @@ export const NEUTRONICS = {
   graphiteRise: 175,
   /** Share of the heat released in the graphite. U86 P1 p. 5: "about 5 %". */
   graphiteHeat: 0.05,
+  /**
+   * MODEL. Share released in the cooling water itself, at once and without passing through the
+   * fuel, when the channels are full of water (it falls with the water's density): fast neutrons
+   * slowing down on its hydrogen, and a little of the gamma radiation. An estimate from the
+   * amounts of water and graphite in a cell; no published figure found. It hardly matters in
+   * ordinary running; in a power excursion it is the part of the heat that makes steam with no
+   * delay at all.
+   */
+  coolantHeat: 0.01,
   /** How much of the heat released in a graphite column comes from its own channel; the rest comes from the four channels round it (gamma rays and fast neutrons travel that far). */
   graphiteOwnShare: 0.5,
 
@@ -230,28 +248,38 @@ export const NEUTRONICS = {
    */
   xenonWorth: 0.027,
   xenonBurnout: 9.7e-5,
-
-
-  /**
-   * The operating reactivity margin is counted in standard rods: absorber in the core, weighted
-   * by the square of the flux round it, over this fraction of what one whole rod would weigh at
-   * average flux. Fitted so that the reference core, run as the plant was run, shows the plant's
-   * normal margin of 26 to 30 rods (I7 Annex II p. 105). Less than 1 because the flux beside an
-   * absorber is lower than in the fuel at large, and because the plant's standard rod was a
-   * convention too.
-   */
-  marginUnit: 0.5,
 };
 
 /** How the rods are held in power operation, as fractions of travel. MODEL: operating practice, in round figures. */
 export const OPERATION = {
   /** Depth to which the manual rods that are in the core are inserted, before any goes deeper. */
-  shimDepth: 0.5,
+  shimDepth: 0.6,
   /** Local regulator rods and the working group of the automatic regulator: mid-travel, with room both ways. */
   localRegulators: 0.45,
   automaticRegulator: 0.5,
   /** Shortened rods, from below. */
   shortRods: 0.4,
+  /**
+   * MODEL. How far the burn-up along the height is evened out between top and bottom, 0..1. At 0
+   * it follows the power of the reference state alone, whose rods shade the top: the top would
+   * then hold fuel much less burnt than the bottom. At 1 the two ends are burnt alike.
+   */
+  burnupSymmetry: 0,
+  /**
+   * MODEL, fitted. How much more uneven the burn-up along the height is, between the middle
+   * and the two ends, than the reference state would make it by itself: that part of the shape
+   * the reference state settles to is raised to this power (at 1 it is left as it is). Fuel
+   * that has spent years in a core has been burnt by every state the core was in, most of them
+   * with the power more to the middle than the last one, and its middle is left the poorer for
+   * it; one state cannot tell how much. Fitted to the record of the night of 25 to 26 April
+   * 1986: a core at 01:22:30 in which "the chain reactions in the upper and lower halves of the
+   * reactor were proceeding almost independently" (I7 2.6), and an emergency protection that
+   * for its first seconds added reactivity. At 1.5 the protection adds about half of beta from
+   * that state and the reactor is shut down; from about 1.7 it adds more than beta. (The model's
+   * core of that minute does not show the two humps of the record for all that: its power
+   * stands nearly level along the height, which is as loosely held together.)
+   */
+  burnupContrast: 1.7,
 };
 
 /** The automatic regulators. MODEL, in round figures, except where a source is given. */
@@ -458,6 +486,56 @@ export const MODIFICATIONS = {
   scramTime: 12,
   /** Full insertion of the 24 fast-acting rods, s. */
   fastScramTime: 2.5,
+};
+
+/**
+ * What destroys the fuel, the channels and the reactor. Outside the digests: none of it is in
+ * play in a saved state.
+ */
+export const DAMAGE = {
+  /**
+   * Fuel enthalpy, cal per gram of UO2, at which "the fuel elements begin to disintegrate" (220),
+   * "rupture" (285), and "explode and disperse in small pieces" (320). INSAG-7 Annex I p. 67.
+   * (The 1986 Soviet analysis took 300 cal/g for the destruction of the fuel.)
+   */
+  disintegrate: 220,
+  rupture: 285,
+  disperse: 320,
+  /** Enthalpy is counted from this temperature, C, with the specific heat of the fuel model, J/(kg K). */
+  enthalpyZero: 25,
+  specificHeat: 310,
+  /** MODEL. Fuel that has broken up gives its heat to the water it lies in within this time, s: fragments of a millimetre or so. */
+  contactTime: 0.05,
+  /** MODEL. Fuel past the last threshold leaves its place in this time, s; and the share of a cell's absorption that stays behind when its fuel has gone (graphite and tube). */
+  disperseTime: 0.03,
+  absorptionLeft: 0.12,
+  /** MODEL. Fuel in fragments is carried out of a burst tube by the escaping steam in this time, s: seven metres at some tens of metres a second. */
+  sweepTime: 0.3,
+  /**
+   * MODEL. Steam let into the reactor space through the upper end of a burst tube, from the
+   * drum it leads to, kg/s at working pressure: critical flow of steam through a pipe of 68 mm
+   * bore. (What comes in at the lower end is worked out from the channel's inlet throttle.)
+   */
+  backflow: 30,
+};
+
+/**
+ * The reactor space: the sealed vessel round the graphite stack, filled with helium and
+ * nitrogen, closed at the top by the upper plate on which the whole core hangs.
+ */
+export const REACTOR_SPACE = {
+  /** MODEL. Free volume, m3: gaps in and round the stack. An estimate; it only sets how fast the pressure answers. */
+  volume: 150,
+  /** Relief to the bubbler pool: the hydroseal "opens at 1.2 kgf/cm2 abs", the space is rated for 1.8 (U86 A2 2.10.1.3 p. 121), Pa. */
+  reliefOpens: 1.2 * 98066.5,
+  ratedPressure: 1.8 * 98066.5,
+  /** ... which is reached with the steam of this many burst tubes: "a simultaneous rupture of two channels" (INSAG-7 p. 9; the 1986 report says one). */
+  ratedTubes: 2,
+  /** Emergency protection on pressure in the reactor space, Pa above atmospheric. The 1986 setting was not found; this is the RBMK-1500's. */
+  trip: 7.5e3,
+  /** The upper plate: diameter m (U86 A2 2.1.4) and mass kg. INSAG-7 p. 9: "a 2000 tonne cover plate"; INSAG-1 has 1000. */
+  plateDiameter: 17,
+  plateMass: 2.0e6,
 };
 
 /**

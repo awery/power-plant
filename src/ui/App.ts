@@ -253,6 +253,7 @@ export class App {
     if (n % 2 === 0) this.gauges.update(sim, bench.units);
     if (n % 4 === 1) this.controls.sync(sim, bench.units);
     if (n % 8 === 3) {
+      toggleClass(this.root, 'plant-lost', !!inst.view.lost?.());
       this.side.sync(sim, bench.units);
       this.topbar.tick(sim);
       this.refreshStatus();

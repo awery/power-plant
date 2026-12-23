@@ -23,6 +23,9 @@ import { AR, LAR } from '../layout';
 import { CORE, REGULATION } from '../params';
 import type { RbmkCore } from './core';
 
+/** The regulators' error is relative to the setpoint: below this fraction of full power it is taken against this. */
+const LEAST_SETPOINT = 0.005;
+
 export type RegulatorMode = 'manual' | 'LAR' | 'AR-1' | 'AR-2' | 'AR-3';
 
 export class Regulators {
@@ -82,9 +85,11 @@ export class Regulators {
     this.setpoint += Math.min(most, Math.max(-most, this.demand - this.setpoint));
     const relative = core.fissionPower / CORE.thermalPower;
     const rate = core.kinetics.rate; // (dn/dt)/n, 1/s
-    this.error = relative / this.setpoint - 1;
+    // (a setpoint of nothing at all is taken as the least the adjuster can ask for)
+    const asked = Math.max(this.setpoint, LEAST_SETPOINT);
+    this.error = relative / asked - 1;
     core.zoneSignals(this.signals);
-    for (let z = 0; z < 12; z++) this.zoneError[z] = (this.zoneReading[z]! * this.signals[z]!) / (core.zoneTargets[z]! * this.setpoint) - 1;
+    for (let z = 0; z < 12; z++) this.zoneError[z] = (this.zoneReading[z]! * this.signals[z]!) / (core.zoneTargets[z]! * asked) - 1;
     if (this.mode === 'manual' || rods.scram) return;
 
     let limited = false;

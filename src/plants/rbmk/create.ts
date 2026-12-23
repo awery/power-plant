@@ -1,18 +1,14 @@
 import type { BenchContext, PlantInstance } from '../../core/types';
 import type { FromSim } from '../shared/remote/protocol';
+import { RbmkAudio } from './audio';
 import type { RbmkPlant } from './plant';
 import { RemoteRbmk } from './remote';
+import { fetchState } from './stateFiles';
 import { INITIAL_CONDITIONS } from './states';
 import { RbmkView } from './view';
 
 /** Saved states the plant starts from, by initial-condition id, and the file each is in (under public/rbmk). */
 const STATES: Record<string, string> = Object.fromEntries(INITIAL_CONDITIONS.map((c) => [c.id, c.file]));
-
-async function fetchState(file: string): Promise<ArrayBuffer> {
-  const response = await fetch(`${import.meta.env.BASE_URL}rbmk/${file}`);
-  if (!response.ok) throw new Error(`Could not load the saved plant state ${file} (${response.status})`);
-  return response.arrayBuffer();
-}
 
 /**
  * The simulation on a thread of its own, so that the picture never waits for the physics: a step
@@ -56,5 +52,5 @@ export async function createRbmk(ctx: BenchContext): Promise<PlantInstance> {
   }
   await ctx.progress('Building the plant');
   const view = new RbmkView(ctx, made.plant, made.stop);
-  return { sim: made.plant, view };
+  return { sim: made.plant, view, audio: new RbmkAudio(ctx.audio, made.plant) };
 }

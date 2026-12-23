@@ -57,7 +57,8 @@ describe('RBMK plant in time-lapse, upwards', () => {
     // and the plant is at full power, having never been far above it
     expect(o.neutronPower!).toBeGreaterThan(0.97);
     expect(most.power).toBeLessThan(1.05);
-    expect(most.zone).toBeLessThan(0.15);
+    // (on the way up a zone is for moments a fifth off its share, while the hand and the local regulators sort the rods out)
+    expect(most.zone).toBeLessThan(0.25);
     expect(most.peaking).toBeLessThan(2.2);
     expect(o.gross! / MW).toBeGreaterThan(960);
     expect(o.steamLostTotal!).toBe(0);

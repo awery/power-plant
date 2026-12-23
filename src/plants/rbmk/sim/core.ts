@@ -24,7 +24,7 @@ import { XenonField } from '../../../physics/kinetics/xenon';
 import { BoilingChannels, type ChannelGeometry } from '../../../physics/thermal/channels';
 import { saturationTemperature, waterEnthalpy } from '../../../physics/thermal/water';
 import { ABSORBER, AR, DETECTOR, FUEL, LAR, RR, USP, buildLayout, type CoreLayout } from '../layout';
-import { CIRCUIT, CORE, FUEL_CHANNEL, LAYERS, NEUTRONICS, OPERATION, REGULATION, RODS, paramsDigest } from '../params';
+import { CIRCUIT, CORE, DAMAGE, FUEL_CHANNEL, LAYERS, NEUTRONICS, OPERATION, REGULATION, RODS, paramsDigest } from '../params';
 import { Rods } from './rods';
 
 const NZ = LAYERS;
@@ -45,6 +45,12 @@ const GRAPHITE_CONDUCTANCE = (NEUTRONICS.graphiteHeat * NODE_POWER) / NEUTRONICS
  * fuel and the coolant for the picture to stay right. Beyond it, graphite lags as if it were heavier.
  */
 export const GRAPHITE_WARP = 60;
+/** (dn/dt)/n above which xenon and decay heat are stepped with every step, 1/s. */
+const BURST_RATE = 0.1;
+/** Design search, once the burn-up's contrast is in: the share of the usual step along the height that is taken. */
+const SHARP_STEP = 0.1;
+/** A saved state with less reactivity than this (a hundredth of beta) is taken as steady. */
+const STEADY_REACTIVITY = 5e-5;
 
 /** Temperature of everything in the core at zero power and working pressure, C: that of boiling water. */
 export const ZERO_POWER_T = saturationTemperature(CIRCUIT.drumPressure);
@@ -53,7 +59,7 @@ export function channelGeometry(): ChannelGeometry {
   const f = FUEL_CHANNEL;
   const area = (Math.PI / 4) * (f.tubeBore ** 2 - f.rods * f.rodDiameter ** 2 - f.carrierDiameter ** 2);
   const wetted = Math.PI * (f.tubeBore + f.rods * f.rodDiameter + f.carrierDiameter);
-  // uranium dioxide (0.3 kJ/(kg K)) plus its zirconium cladding
+  // uranium dioxide plus its zirconium cladding
   const uo2PerMetre = ((f.uranium / CORE.height) * 270) / 238;
   return {
     height: CORE.height,
@@ -63,7 +69,7 @@ export function channelGeometry(): ChannelGeometry {
     heatedPerimeter: Math.PI * f.rods * f.rodDiameter,
     frictionFactor: f.frictionFactor,
     spacerLoss: f.spacerLoss,
-    fuelHeatCapacity: uo2PerMetre * 310 + 1400,
+    fuelHeatCapacity: uo2PerMetre * DAMAGE.specificHeat + 1400,
     fuelConductance: f.fuelConductance,
     htcWater: 31000,
     htcMassFlux: 2800,
@@ -160,9 +166,13 @@ export class RbmkCore {
   readonly void: Float64Array;
   readonly fuelT: Float64Array;
   readonly coolantT: Float64Array;
+  /** Share of the fuel still in its place: 1, until a power excursion scatters it (see damage.ts). */
+  readonly fuelLeft: Float32Array;
 
   // Per fuel channel.
+  /** Heat made in the channel, W, and the part of it that fission is making now: what a neutron detector beside it follows. */
   readonly channelPower: Float64Array;
+  readonly channelFission: Float64Array;
   /** 1 where an additional absorber stands in place of fuel. */
   readonly absorberIn: Uint8Array;
   /**
@@ -188,12 +198,10 @@ export class RbmkCore {
   controlWater = 1;
   readonly balance: ReactivityBalance = { rods: 0, xenon: 0, steam: 0, fuel: 0, graphite: 0 };
   /**
-   * Operating reactivity margin (ORM), in rods: how much absorber stands in the core, each piece
-   * weighted by the square of the neutron flux where it stands, counted in rods fully inserted at
-   * average flux. It is the operator's reserve (what is left to withdraw) and, in this reactor,
-   * also the measure of how the emergency protection will act: with few rods in, the first metres
-   * of a scram add reactivity. The plant's computer worked it out the same way, from rod positions
-   * and the measured flux shape.
+   * Operating reactivity margin (ORM), in rods: how much absorber stands in the core, counted in
+   * rods fully inserted (see countMargin). It is the operator's reserve (what is left to
+   * withdraw) and, in this reactor, also the measure of how the emergency protection will act:
+   * with few rods in, the first metres of a scram add reactivity.
    */
   margin = 0;
   /** Order in which a criticality search inserts the manual rods: spread over the core. */
@@ -202,8 +210,9 @@ export class RbmkCore {
   private readonly sa0: Float64Array;
   private readonly nf0: Float64Array;
   private readonly fuelNode: Int32Array;
-  private readonly bankOf: Uint8Array;
-  private readonly bankNode: Int32Array;
+  /** Which bank each fuel channel belongs to, and where its first node is in that bank's arrays. */
+  readonly bankOf: Uint8Array;
+  readonly bankNode: Int32Array;
   /** Fuel channels beside each column (up to four), -1 where there is none. */
   private readonly beside: Int32Array;
   /** The same for each fuel channel. */
@@ -268,7 +277,9 @@ export class RbmkCore {
     this.void = new Float64Array(nodes);
     this.fuelT = new Float64Array(nodes).fill(n.fuelReference);
     this.coolantT = new Float64Array(nodes).fill(CIRCUIT.inletTemperature);
+    this.fuelLeft = new Float32Array(nodes).fill(1);
     this.channelPower = new Float64Array(fuelCount);
+    this.channelFission = new Float64Array(fuelCount);
     this.absorberIn = new Uint8Array(fuelCount);
     this.burnupOffset = new Float64Array(fuelCount);
     this.burnupAxial = new Float64Array(NZ);
@@ -437,6 +448,12 @@ export class RbmkCore {
         sigA[base + k] =
           s0 * (1 + n.waterShare * (coolantDensity[m]! / n.waterDensity - 1) + n.doppler * (Math.sqrt(fuelT[m]! + 273.15) - this.sqrtReference)) + xc * xe[m]!;
         nuSigF[base + k] = nf0[m]! * (1 + n.graphite * (graphiteT[m]! - n.graphiteReference));
+        const left = this.fuelLeft[m]!;
+        if (left < 1) {
+          // fuel scattered out of its channel: it neither multiplies nor absorbs here any more; the graphite and the tube remain
+          sigA[base + k]! *= DAMAGE.absorptionLeft + (1 - DAMAGE.absorptionLeft) * left;
+          nuSigF[base + k]! *= left;
+        }
       }
     }
     const rods = this.rods;
@@ -503,7 +520,6 @@ export class RbmkCore {
     for (let i = 0; i < shape.length; i++) norm += shape[i]! * shape[i]! * this.kinetics.nuSigF[i]!;
     norm *= this.kinetics.productionScale;
     let rod = 0;
-    let inserted = 0;
     for (let r = 0; r < rods.count; r++) {
       const c = rods.column[r]!;
       for (let k = 0; k < NZ; k++) {
@@ -524,7 +540,6 @@ export class RbmkCore {
         // the part of the steam effect that acts through the absorbers
         const viaSteam = a > 0 ? a * n.absorberAbsorption * n.voidOnAbsorbers * this.voidBeside(c, k) : 0;
         rod -= ((now - viaSteam) * here * round - withdrawn * round * round) / norm;
-        inserted += a * round * round;
         steam -= (viaSteam * here * round) / norm;
       }
     }
@@ -533,15 +548,42 @@ export class RbmkCore {
     this.balance.steam = steam;
     this.balance.fuel = fuel;
     this.balance.graphite = graphite;
-    // The margin: absorber standing in the core, each piece counted by the square of the flux
-    // round it, in units of one rod fully inserted where the flux is average.
-    let fluxSquared = 0;
-    for (let f = 0; f < this.fuelCount; f++) {
-      const base = this.fuelNode[f]!;
-      for (let k = 0; k < NZ; k++) fluxSquared += shape[base + k]! * shape[base + k]!;
-    }
-    this.margin = inserted / ((n.marginUnit * fluxSquared) / this.fuelCount);
+    this.margin = this.countMargin();
     this.meanVoid = weightSum > 0 ? voidSum / weightSum : 0;
+  }
+
+  private readonly layerWeight = new Float64Array(NZ);
+
+  /**
+   * The operating reactivity margin as the unit's computer counted it: from where each rod
+   * stands and how the power is spread along the height. A length of absorber counts by the
+   * square of the power at its level (that is what it is worth, to first order), and the sum is
+   * given in rods fully inserted. INSAG-7 Annex II, Table II-III: for 01:22:30 the calculation
+   * "using the standard axial power distribution curve ... yielded a value of 1.9 manual control
+   * rods; the calculations using real data on the axial power distribution yielded an ORM value
+   * of 6-8": the same rods, barely in at the top, counted for three times as much once the power
+   * was known to stand at the top.
+   */
+  private countMargin(): number {
+    const w = this.layerWeight.fill(0);
+    const fission = this.fission;
+    for (let f = 0; f < this.fuelCount; f++) {
+      const o = f * NZ;
+      for (let k = 0; k < NZ; k++) w[k]! += fission[o + k]!;
+    }
+    let total = 0;
+    for (let k = 0; k < NZ; k++) {
+      w[k] = w[k]! * w[k]!;
+      total += w[k]!;
+    }
+    if (!(total > 0)) return this.rods.equivalentInserted();
+    const absorber = this.rods.absorber;
+    let sum = 0;
+    for (let r = 0; r < this.rods.count; r++) {
+      const o = r * NZ;
+      for (let k = 0; k < NZ; k++) sum += absorber[o + k]! * w[k]!;
+    }
+    return sum / total;
   }
 
   private previewAbsorber: Float64Array | null = null;
@@ -703,6 +745,7 @@ export class RbmkCore {
       const base = this.fuelNode[f]!;
       const o = f * NZ;
       let channel = 0;
+      let prompt = 0;
       for (let k = 0; k < NZ; k++) {
         const p = ENERGY_PER_NEUTRON * kin.productionAt(base + k);
         const d = this.decay.at(o + k);
@@ -712,8 +755,10 @@ export class RbmkCore {
         fissionSum += p;
         decaySum += d;
         channel += h;
+        prompt += p;
       }
       this.channelPower[f] = channel;
+      this.channelFission[f] = prompt;
       heatSum += channel;
       if (channel > peak) {
         peak = channel;
@@ -762,8 +807,10 @@ export class RbmkCore {
           lag += Math.abs(tc + source / GRAPHITE_CONDUCTANCE - tg);
         } else tg = this.graphiteT[o + k]!;
         this.graphiteT[o + k] = tg;
-        bank.direct[b + k] = Math.max(0, GRAPHITE_CONDUCTANCE * (tg - tc));
-        bank.power[b + k] = (1 - g) * this.heat[o + k]!;
+        // a little is released in the water itself, the less of it the less water there is
+        const inWater = NEUTRONICS.coolantHeat * Math.min(1, this.coolantDensity[o + k]! / NEUTRONICS.waterDensity) * this.heat[o + k]!;
+        bank.direct[b + k] = GRAPHITE_CONDUCTANCE * (tg - tc) + inWater;
+        bank.power[b + k] = (1 - g) * this.heat[o + k]! - inWater;
       }
     }
     if (dt > 0 && !settled) this.graphiteLag = lag / (this.fuelCount * NZ);
@@ -824,8 +871,10 @@ export class RbmkCore {
   private zoneChannels: Int32Array[] | null = null;
 
   /**
-   * What the detectors of each of the twelve local regulator zones read: the mean power of the
-   * fuel channels beside the zone's rod, as a multiple of the mean channel power at full power.
+   * What the detectors of each of the twelve local regulator zones read: the mean fission power
+   * of the fuel channels beside the zone's rod, as a multiple of the mean channel power at full
+   * power. They follow the neutrons: the heat that fission products go on giving off after the
+   * power has fallen is not theirs to see.
    */
   zoneSignals(out: Float64Array): Float64Array {
     if (!this.zoneChannels) {
@@ -843,7 +892,7 @@ export class RbmkCore {
     const unit = CORE.thermalPower / this.fuelCount;
     this.zoneChannels.forEach((channels, z) => {
       let sum = 0;
-      for (const f of channels) sum += this.channelPower[f]!;
+      for (const f of channels) sum += this.channelFission[f]!;
       out[z] = sum / channels.length / unit;
     });
     return out;
@@ -880,8 +929,9 @@ export class RbmkCore {
     for (const bank of this.banks) bank.step(dt);
 
     // Xenon and decay heat move slowly: once a second is plenty, and they take the elapsed time in one go.
+    // In a burst they are fed step by step: a second that held most of a burst is not the power at its end.
     this.slowClock += dt * this.warp;
-    if (this.slowClock >= this.warp) {
+    if (this.slowClock >= this.warp || Math.abs(this.kinetics.rate) > BURST_RATE) {
       this.xenonRates();
       this.xenon.step(this.slowClock, this.fissionRate, this.burnout);
       this.decay.step(this.slowClock, this.fission);
@@ -917,7 +967,7 @@ export class RbmkCore {
     const d = OPERATION.shimDepth;
     const n = this.sequence.length;
     const first = Math.min(n, count / d);
-    const second = Math.max(0, (count - n * d) / (1 - d));
+    const second = d < 1 ? Math.max(0, (count - n * d) / (1 - d)) : 0;
     this.sequence.forEach((r, j) => {
       const f = d * Math.min(1, Math.max(0, first - j)) + (1 - d) * Math.min(1, Math.max(0, second - j));
       rods.position[r] = f * rods.travel(r);
@@ -1108,12 +1158,18 @@ export class RbmkCore {
     let rodsIn = this.manualRodsIn;
     const rodSearch = new RodSearch(rodsIn, this.sequence.length);
     const axial = new Float64Array(NZ);
+    const wanted = new Float64Array(NZ);
+    const sharp = new Float64Array(NZ);
     let k = 1;
     let converged = false;
     let pass = 0;
     // once fuel and rods are where they belong, a few passes more with both left alone
     let polish = 0;
-    for (pass = 1; pass <= passes; pass++) {
+    // whether the burn-up along the height has been given its contrast, at which pass, and the last pass allowed
+    let sharpened = false;
+    let since = 0;
+    let last = passes;
+    for (pass = 1; pass <= last; pass++) {
       const r = this.fastPass(power, fast, slow, pass < 4);
       k = r.k;
       this.trimFlows();
@@ -1129,9 +1185,18 @@ export class RbmkCore {
         let total = 0;
         for (let f = 0; f < this.fuelCount; f++) for (let j = 0; j < NZ; j++) axial[j]! += this.fission[f * NZ + j]!;
         for (let j = 0; j < NZ; j++) total += axial[j]!;
+        const even = 0.5 * OPERATION.burnupSymmetry;
+        let sum = 0;
         for (let j = 0; j < NZ; j++) {
-          const step = n.designAxialStep * ((axial[j]! * NZ) / total - this.burnupAxial[j]!);
-          axialChange = Math.max(axialChange, Math.abs(step) / n.designAxialStep);
+          const made = ((1 - even) * axial[j]! + even * axial[NZ - 1 - j]!) / total;
+          // (with the contrast in, only how the two ends differ still follows the power: see below)
+          sum += wanted[j] = sharpened ? (sharp[j]! * made) / (0.5 * (axial[j]! + axial[NZ - 1 - j]!) / total) : made * NZ;
+        }
+        // (a core with a poor middle answers a small difference between its ends with a large one in its power: smaller steps then)
+        const share = sharpened ? SHARP_STEP * n.designAxialStep : n.designAxialStep;
+        for (let j = 0; j < NZ; j++) {
+          const step = share * ((wanted[j]! * NZ) / sum - this.burnupAxial[j]!);
+          axialChange = Math.max(axialChange, Math.abs(step) / share);
           this.burnupAxial[j]! += step;
         }
         this.setBurnup();
@@ -1165,7 +1230,26 @@ export class RbmkCore {
         }
         continue;
       }
-      if (pass > 8 && Math.abs(k - 1) < 3e-5 && shapeError < n.designTolerance && axialChange < 3e-3) {
+      if (pass > since + 8 && Math.abs(k - 1) < 3e-5 && shapeError < n.designTolerance && axialChange < 3e-3) {
+        if (!sharpened && OPERATION.burnupContrast !== 1) {
+          // The shape of burn-up along the height that this state makes for itself is found. The
+          // core's own is more uneven than that between the middle and the ends (see
+          // OPERATION.burnupContrast): that is put in and held, and the search goes on for the
+          // rods, the fuel across the core, and how the top differs from the bottom, which goes
+          // on following the power.
+          let sum = 0;
+          for (let j = 0; j < NZ; j++) {
+            const both = 0.5 * (this.burnupAxial[j]! + this.burnupAxial[NZ - 1 - j]!);
+            sharp[j] = Math.pow(both, OPERATION.burnupContrast);
+            sum += wanted[j] = (sharp[j]! * this.burnupAxial[j]!) / both;
+          }
+          for (let j = 0; j < NZ; j++) this.burnupAxial[j] = (wanted[j]! * NZ) / sum;
+          this.setBurnup();
+          sharpened = true;
+          since = pass;
+          last = Math.min(pass + passes, 2 * passes);
+          continue;
+        }
         polish = 1;
         continue;
       }
@@ -1174,7 +1258,7 @@ export class RbmkCore {
     }
     k = this.finishSteady(power, 'rods');
     this.zoneSignals(this.zoneTargets);
-    return { k, passes: Math.min(pass, passes), converged, rodsIn };
+    return { k, passes: Math.min(pass, last), converged, rodsIn };
   }
 
   /**
@@ -1463,6 +1547,9 @@ export class RbmkCore {
       version: 1,
       params: paramsDigest(),
       power: this.fissionPower,
+      // how far from critical the state is, and each group of precursors against its balance with the flux
+      reactivity: this.kinetics.reactivity,
+      ...Object.fromEntries(this.kinetics.precursorExcess().map((v, g) => [`precursors${g}`, v])),
       controlWater: this.controlWater,
       // what the circuit was giving the channels
       inletEnthalpy0: this.banks[0].inletEnthalpy[0]!,
@@ -1512,7 +1599,14 @@ export class RbmkCore {
       bank.pOut = Number(meta[`pOut${i}`]);
     });
     this.rods.scram = false;
+    this.rods.frozen = false;
     this.rods.drive.fill(0);
+    this.fuelLeft.fill(1);
+    for (const bank of this.banks) {
+      bank.contact.fill(0);
+      bank.choked.fill(0);
+      bank.breached.fill(0);
+    }
     this.xenon.xenon.set(need('xenon', nodes));
     this.xenon.iodine.set(need('iodine', nodes));
     this.graphiteT.set(need('graphite', nodes));
@@ -1538,6 +1632,16 @@ export class RbmkCore {
     kin.settle(power / ENERGY_PER_NEUTRON);
     kin.makeCritical();
     kin.settle(power / ENERGY_PER_NEUTRON);
+    // A state saved while the power was moving is given back the reactivity it had and its
+    // precursors as far from balance as they were; one saved steady is exactly critical.
+    const reactivity = Number(meta.reactivity ?? 0);
+    if (Number.isFinite(reactivity) && Math.abs(reactivity) > STEADY_REACTIVITY && reactivity < 1) {
+      kin.productionScale /= 1 - reactivity;
+      const excess: number[] = [];
+      for (let g = 0; `precursors${g}` in meta; g++) excess.push(Number(meta[`precursors${g}`]));
+      kin.scalePrecursors(excess);
+      kin.evaluate();
+    }
     this.computePower();
     let drift = 0;
     for (let m = 0; m < nodes; m++) drift = Math.max(drift, Math.abs(this.fission[m]! - saved[m]!));

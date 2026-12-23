@@ -35,7 +35,8 @@ export type FromSim =
       faults?: Record<string, boolean>;
       events: SimEvent[];
       condition?: string;
-      epoch?: number;
+      /** the moment the plant's time zero stands for; null: its clock has no date */
+      epoch?: number | null;
       /** the plant's own picture of itself for its displays, when a new one was taken */
       picture?: Float32Array;
     }

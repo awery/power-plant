@@ -1,7 +1,9 @@
 import type { PlantDefinition } from '../../core/types';
 import { CHECKLISTS } from './checklists';
 import { FAULTS } from './faults';
+import { chernobyl1986, whatIfs1986 } from './scenarios/chernobyl1986';
 import { ANNUNCIATORS, CONTROL_GROUPS, CONTROLS, GAUGE_GROUPS, GAUGES, PANELS, SPEC_LINES } from './spec';
+import { fetchState } from './stateFiles';
 import { INITIAL_CONDITIONS } from './states';
 
 /** The RBMK-1000 as the bench sees it. */
@@ -22,5 +24,6 @@ export const rbmk1000: PlantDefinition = {
   faults: FAULTS,
   checklists: CHECKLISTS,
   initialConditions: INITIAL_CONDITIONS.map(({ id, label, description }) => ({ id, label, description })),
+  scenarios: [chernobyl1986(fetchState), ...whatIfs1986(fetchState)],
   create: async (ctx) => (await import('./create')).createRbmk(ctx),
 };

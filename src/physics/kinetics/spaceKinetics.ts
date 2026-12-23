@@ -168,6 +168,37 @@ export class SpaceKinetics {
     this.evaluate();
   }
 
+  /** Each group's precursors as a multiple of what would be in balance with the present flux (1 in a steady state). */
+  precursorExcess(): number[] {
+    const { n, delayed, nuSigF, shape, precursors, vol } = this;
+    const scale = this.productionScale * this.amplitude;
+    const out: number[] = [];
+    for (let g = 0; g < delayed.lambda.length; g++) {
+      const f = (delayed.beta[g]! / delayed.lambda[g]!) * scale;
+      const o = g * n;
+      let have = 0;
+      let balanced = 0;
+      for (let i = 0; i < n; i++) {
+        have += precursors[o + i]! * vol[i]!;
+        balanced += f * nuSigF[i]! * shape[i]! * vol[i]!;
+      }
+      const ratio = have / balanced;
+      out.push(Number.isFinite(ratio) && ratio > 0 ? ratio : 1);
+    }
+    return out;
+  }
+
+  /** Multiply each group's precursors by a factor: what precursorExcess gave for the state being taken up. */
+  scalePrecursors(by: ArrayLike<number>): void {
+    const { n, precursors } = this;
+    for (let g = 0; g < by.length && g < this.delayed.lambda.length; g++) {
+      const f = by[g]!;
+      if (!Number.isFinite(f) || f <= 0) continue;
+      const o = g * n;
+      for (let i = 0; i < n; i++) precursors[o + i]! *= f;
+    }
+  }
+
   /**
    * Make the present state a steady one producing `production` neutrons per second: the shape is
    * taken as it stands, the amplitude set, the precursors put in balance with the flux.

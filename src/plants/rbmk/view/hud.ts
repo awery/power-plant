@@ -30,6 +30,7 @@ export class RbmkHud {
   private current: Tab;
   private open = true;
   private since = REDRAW;
+  private lost = false;
 
   constructor(private readonly sim: RbmkPlant) {
     const map = new CoreMapPane(sim);
@@ -58,6 +59,7 @@ export class RbmkHud {
   }
 
   private show(tab: Tab): void {
+    if (this.lost) return;
     this.current = tab;
     this.buttons.forEach((b, i) => {
       const on = this.tabs[i] === tab;
@@ -74,7 +76,17 @@ export class RbmkHud {
     this.el.classList.toggle('folded', !open);
   }
 
+  /** The reactor is gone, and its displays with it (true); or it stands again. */
+  setLost(lost: boolean): void {
+    if (lost === this.lost) return;
+    this.lost = lost;
+    this.el.classList.toggle('lost', lost);
+    if (lost) this.body.replaceChildren(h('div', { class: 'hud-pane hud-lost' }, h('p', { class: 'hud-lost-title', text: 'No readings' }), h('p', { class: 'note', text: 'The reactor is destroyed. Nothing here measures anything any more.' })));
+    else this.show(this.current);
+  }
+
   update(frame: FrameInfo): void {
+    if (this.lost) return;
     this.trends.sample(this.sim.time);
     this.since += frame.dtReal;
     if (!this.open || this.since < REDRAW) return;
