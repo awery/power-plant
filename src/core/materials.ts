@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Cutaway, HATCH_GLSL, type CutKind } from './Cutaway';
+import { Cutaway, cutFaceFirst, HATCH_GLSL, type CutKind } from './Cutaway';
 
 /**
  * Material library for plant models.
@@ -58,12 +58,7 @@ export const PRESETS = {
 
 export type PresetName = keyof typeof PRESETS;
 
-const HATCH_CHUNK = /* glsl */ `
-  #include <opaque_fragment>
-  if (uCutFill > 0.5 && !gl_FrontFacing) {
-    gl_FragColor = vec4(uCutColor * mix(0.8, 1.0, cutHatch()), gl_FragColor.a);
-  }
-`;
+const HATCH_CHUNK = cutFaceFirst('uCutColor * mix(0.8, 1.0, cutHatch())');
 
 export class MaterialKit {
   private made: THREE.Material[] = [];
@@ -117,7 +112,7 @@ export class MaterialKit {
       shader.uniforms.uCutHatch = this.cutaway.hatch;
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\nuniform vec3 uCutColor;\nuniform float uCutFill;\n${HATCH_GLSL}`)
-        .replace('#include <opaque_fragment>', HATCH_CHUNK);
+        .replace('#include <clipping_planes_fragment>', HATCH_CHUNK);
       Cutaway.sectionShader(shader);
     };
     mat.customProgramCacheKey = () => 'cutfill';

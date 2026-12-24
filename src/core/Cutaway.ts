@@ -88,6 +88,29 @@ float cutHatch() {
 }
 `;
 
+/**
+ * The fill of a cut face, for a fragment shader: takes the place of its
+ * `#include <clipping_planes_fragment>`, before the shader goes through `Cutaway.sectionShader`.
+ * `color` is an expression for the colour of the face. The face is painted before any light is
+ * worked out, and the shader stops there: in a plant cut open a good part of what is drawn is
+ * faces seen from behind, and their light would be thrown away.
+ */
+export function cutFaceFirst(color: string): string {
+  return /* glsl */ `
+#include <clipping_planes_fragment>
+if (uCutFill > 0.5 && !gl_FrontFacing) {
+  #ifdef OPAQUE
+    diffuseColor.a = 1.0;
+  #endif
+  gl_FragColor = vec4(${color}, diffuseColor.a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+  return;
+}
+`;
+}
+
 // The planes are given to the fragment shader by three.js; the vertex shader needs them too.
 const HARD_CLIP_PARS = /* glsl */ `
 #if defined(USE_CLIP_DISTANCE) && NUM_CLIPPING_PLANES > 0

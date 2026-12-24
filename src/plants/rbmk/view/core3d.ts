@@ -5,7 +5,7 @@
 // section through the core shows the columns of water under the withdrawn rods.
 
 import * as THREE from 'three';
-import { Cutaway, HATCH_GLSL, type CutKind } from '../../../core/Cutaway';
+import { Cutaway, cutFaceFirst, HATCH_GLSL, type CutKind } from '../../../core/Cutaway';
 import { thermalColor, thermalPosition } from '../../../core/thermal';
 import type { PartInfo } from '../../../core/Parts';
 import type { BenchContext, UnitSystem } from '../../../core/types';
@@ -137,23 +137,20 @@ function fieldMaterial(
             #endif
           #endif
           return t;
+        }
+        vec3 cutFaceColor() {
+          vec4 field = fieldColor(mix(cameraPosition.y, vWorld.y, sectionAlong()));
+          return mix(uCutColor * mix(0.8, 1.0, cutHatch()), field.rgb, field.a);
         }`,
       )
+      .replace('#include <clipping_planes_fragment>', cutFaceFirst('cutFaceColor()'))
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
-        bool cutFace = uCutFill > 0.5 && !gl_FrontFacing;
-        vec4 field = fieldColor(cutFace ? mix(cameraPosition.y, vWorld.y, sectionAlong()) : vWorld.y);
+        vec4 field = fieldColor(vWorld.y);
         diffuseColor.rgb = mix(diffuseColor.rgb, field.rgb, field.a);`,
       )
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += field.rgb * field.a * uGlow;')
-      .replace(
-        '#include <opaque_fragment>',
-        /* glsl */ `#include <opaque_fragment>
-        if (cutFace) {
-          gl_FragColor = vec4(mix(uCutColor * mix(0.8, 1.0, cutHatch()), field.rgb, field.a), gl_FragColor.a);
-        }`,
-      );
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += field.rgb * field.a * uGlow;');
     Cutaway.sectionShader(shader);
   };
   mat.customProgramCacheKey = () => 'rbmk-field';
